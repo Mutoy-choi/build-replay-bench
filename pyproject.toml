@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "build-replay-bench"
+version = "1.0.0"
+license = {file = "LICENSE"}
+description = "A reproducible three-task benchmark for tool-using build-design agents"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["jsonschema>=4.18,<5"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10"]
+
+[project.scripts]
+build-replay-bench = "poe1bench.__main__:main"
+
+[tool.setuptools]
+packages = ["poe1bench", "poe1bench.arena_core"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+"poe1bench.arena_core" = ["demo.lua", "inflate.lua", "launch.lua", "host/outputs/poe1-3.30-pilots/engine/episode.py", "host/outputs/poe1-3.30-pilots/engine/graph.lua", "host/outputs/poe1-3.30-pilots/engine/run_lua.py", "host/outputs/poe1-playability/resources.py", "host/work/agent26/draft.py", "host/work/agent26/environment.py", "host/work/agent26/public_tools.py", "host/work/min26_ranger/grade_ranger.py", "host/work/min26_shadow/shadow_minimum.py", "host/work/min26_templar/min_templar.py", "host/work/raw26_common/audit.py", "host/work/raw26_common/graph.py", "host/work/raw26_common/setup_raw.py", "host/work/raw26_common/supports.py", "host/work/raw26_ranger/judge_ranger.py", "host/work/raw26_ranger/measure_ranger.lua", "host/work/raw26_shadow/judge_shadow.py", "host/work/raw26_shadow/shadow.lua", "host/work/raw26_templar/judge_templar.py", "host/work/raw26_templar/native_templar.lua"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

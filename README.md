@@ -1,0 +1,82 @@
+# Build Replay Bench
+
+A benchmark for agents that design builds under fixed action, evaluation, and time budgets. Agents plan and edit builds using a local JSONL tool interface. A pinned Path of Building Community engine checks build eligibility and measures damage; a second engine checkout replays the recorded actions.
+
+The package version is independent of the frozen synthetic task definition. These examples describe the initial three-track suite.
+
+## Initial compatibility suite
+
+The initial task set uses Path of Exile 1 skill/build conventions through a separately installed, pinned Path of Building Community engine.
+
+| Task | Main skill |
+| --- | --- |
+| Templar | Holy Flame Totem |
+| Ranger | Ice Shot |
+| Shadow | Spark of the Nova with High-Impact Mine |
+
+Each task has a budget of 120 actions, 12 evaluation tickets, and 600 seconds. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
+
+## Reproduce from a clean environment
+
+Use Git and Python 3.11 or newer. Linux x86-64 also needs `make` and a C compiler for the pinned LuaJIT and Lua UTF-8 module. The setup downloads upstream dependencies; the included baseline does not call a model API. From the root of the released source checkout (or extracted GitHub source archive), use fresh directories for the environment, engine checkouts and run output.
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+build-replay-bench engine checkout ./pob-play
+build-replay-bench engine checkout ./pob-replay
+build-replay-bench engine linux-runtime ./pob-runtime
+build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./pob-runtime --out ./run-linux
+```
+
+On Windows (PowerShell):
+
+```powershell
+py -3 -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install .
+& .\.venv\Scripts\build-replay-bench.exe engine checkout .\pob-play
+& .\.venv\Scripts\build-replay-bench.exe engine checkout .\pob-replay
+& .\.venv\Scripts\build-replay-bench.exe suite --pob .\pob-play --replay-pob .\pob-replay --out .\run-windows
+```
+
+Use two distinct checkouts; do not open the PoB GUI in either one before the run.
+
+To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRACK/room --out FRESH_DIRECTORY` with the same engine flags. The output must be outside the original run. A custom agent uses `--agent-id PUBLIC_LABEL --agent ABSOLUTE_COMMAND ...` as the last option; use a trusted executable and do not include secrets in its arguments. It communicates over newline-delimited JSON on stdin/stdout. See the example below for the tested protocol.
+
+## Read the results correctly
+
+A completed run may have no eligible build. In `summary.json`, review `outcome`, `g1_score`, `score_reason`, and the replay evidence together. A missing `g1_score` with `inconclusive_submission` is not a measured zero-DPS build. Do not substitute raw damage for the eligible score. Compare agents only under the same task, engine, scoring objective, and budgets. The bundled deterministic runs are reproducibility baselines, not a model leaderboard.
+
+This project is not affiliated with or endorsed by Grinding Gear Games or Path of Building Community. See [third-party and scope notes](THIRD_PARTY_NOTICE.md).
+
+
+### Local JSONL smoke example
+
+The runner starts a trusted child with a temporary working directory and a filtered environment. Use an absolute executable path and an absolute path for any script or model file it needs. It is not an operating-system sandbox for untrusted executables. Log to stderr; stdout is reserved for protocol messages.
+
+The first input line is a JSON opening event containing `tools`. For each nonterminal input event, respond with exactly one JSON line. For example, `{"name":"observe_task","arguments":{}}` requests the public task. Use the opening's schemas for other actions. The next line from the host is the reply. A JSON line containing `null` is deliberate termination; bare EOF is not. Once the host says `done`, emit no further actions.
+
+```bash
+build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./pob-runtime --track templar --out ./wire-smoke --agent-id observe-then-stop --agent /absolute/path/to/python -I -S -B /absolute/path/to/observe_then_stop.py
+```
+
+On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Reproducibility baseline
+
+| Run | Templar | Ranger | Shadow |
+| --- | ---: | ---: | --- |
+| Included deterministic agent, Windows | 101.64 | 135.58 | No eligible submission |
+| Included deterministic agent, Linux | 101.64 | 135.58 | No eligible submission |
+| Separate external reference, Windows | Not run | Not run | 213.06 (12/12 eligible) |
+
+The compatibility results above refer to the frozen evaluator before the public-facing rename. Both platform baselines matched all recorded artifacts and build XML in independent replay. The reference scores come from the pre-rename evaluator. After the rename and the local fixture-text change, the external Shadow reference was rerun via the new console command and retained 213.05872 with an identical independent replay. The renamed package was tested on Windows; its exact Linux wheel was not rerun. The external Shadow reference is a separate post-hoc positive control, not a replacement for the included baseline or a result from an LLM.
+
+
+See [the minimal JSONL example](examples/observe_then_stop.py) and [reproducibility aggregate](docs/reproducibility.json).
+
+## License
+
+The original benchmark code and documentation are licensed under [PolyForm Noncommercial 1.0.0](LICENSE). See [NOTICE](NOTICE) and the separate third-party scope above. This license is limited to its permitted purposes; it is not a grant of rights in the game, marks, or upstream engine.

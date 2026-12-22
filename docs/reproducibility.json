@@ -1,0 +1,70 @@
+{
+  "windows": {
+    "templar": {
+      "g1": 101.644562432,
+      "actions": 92,
+      "outcome": "valid_submission"
+    },
+    "ranger": {
+      "g1": 135.57864471375,
+      "actions": 98,
+      "outcome": "valid_submission"
+    },
+    "shadow": {
+      "g1": null,
+      "actions": 92,
+      "outcome": "inconclusive_submission",
+      "eligible": 0
+    }
+  },
+  "linux": {
+    "templar": {
+      "g1": 101.644562432,
+      "actions": 92,
+      "outcome": "valid_submission"
+    },
+    "ranger": {
+      "g1": 135.57864471375,
+      "actions": 98,
+      "outcome": "valid_submission"
+    },
+    "shadow": {
+      "g1": null,
+      "actions": 92,
+      "outcome": "inconclusive_submission",
+      "eligible": 0
+    }
+  },
+  "verification": {
+    "windows": "v6 Ranger retested after a Ranger-only judge change. Templar and default Shadow freshly run on v5 and their v6 reports matched byte-for-byte; their task/referee sources did not change from v5.",
+    "linux": "v6 freshly run on all three tracks; two pinned checkouts within each platform reproduce candidate artifacts and XML exactly."
+  },
+  "scoring": {
+    "objective": "best-eligible-v1",
+    "budgets": {
+      "actions": 120,
+      "evaluations": 12,
+      "seconds": 600
+    },
+    "default_shadow_note": "12/12 evaluations were inconclusive because the candidate used Energy Shield to pay for skills. No eligible G1 measurement; not a raw damage score."
+  },
+  "windows_external_shadow_calibration": {
+    "g1": 213.05872,
+    "actions": 92,
+    "eligible": 12,
+    "outcome": "valid_submission",
+    "replay_xml_equal": true,
+    "not_default_baseline": true
+  },
+  "windows_external_protocol_smoke": {
+    "outcome": "ended_without_submission",
+    "actions": 1,
+    "replay_xml_equal": true,
+    "deliberate_finish": true
+  },
+  "windows_negative_prerequisite": {
+    "same_engine_checkout_exit": 2,
+    "output_created": false
+  },
+  "external_model_calls": 0
+}
