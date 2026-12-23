@@ -1,0 +1,19 @@
+# Engine checkouts, runtimes and run output hold game-derived data. Never commit them.
+/pob*/
+/run*/
+/*-smoke/
+/work/
+/outputs/
+/tmp/
+participant-view.jsonl
+name-map.json
+
+/dist/
+/build/
+.venv/
+.env
+.env.*
+.pytest_cache/
+*.egg-info/
+__pycache__/
+*.py[cod]

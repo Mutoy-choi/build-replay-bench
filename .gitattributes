@@ -1,0 +1,3 @@
+# Receipts pin the bytes of source, XML, Lua and JSON on disk.
+# Keep every checkout byte-identical, whatever the local line-ending settings.
+* -text
