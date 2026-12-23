@@ -54,13 +54,27 @@ for id, gem in pairs(build.data.gems) do
         }
         local stats = {}
         for i, key in ipairs(effect.stats or {}) do
-            if level[i] ~= nil then stats[key] = level[i] end
+            stats[key] = level[i] == nil or level[i]  -- A stat without a value is a flag.
         end
+        for _, stat in ipairs(effect.constantStats or {}) do stats[stat[1]] = stat[2] end
         effects[gem.name] = {levels={["1"]={level=1, character_level_requirement=level.levelRequirement or 1,
                              mana_multiplier_percent=100+(level.manaMultiplier or 0), stats=stats}},
                              quality_stats_per_percent=effect.qualityStats or {}}
     end
 end
+-- The fixed skill's own facts, so an agent need not know the skill by name.
+local active = main.activeEffect
+local granted, first = active.grantedEffect, active.grantedEffect.levels[1]
+local facts = {tags=active.gemData.tagString, description=granted.description, gem_level=1,
+               base_cast_time=granted.castTime, mana_cost=first.cost and first.cost.Mana,
+               base_damage_multiplier=first.baseMultiplier, added_damage_effectiveness=first.damageEffectiveness,
+               base_critical_strike_chance=first.critChance, weapon_types={}, stats={}}
+for weapon in pairs(granted.weaponTypes or {}) do facts.weapon_types[#facts.weapon_types + 1] = weapon end
+table.sort(facts.weapon_types)
+for _, stat in ipairs(granted.constantStats or {}) do facts.stats[#facts.stats + 1] = {stat[1], stat[2]} end
+for i, stat in ipairs(granted.stats or {}) do
+    facts.stats[#facts.stats + 1] = {stat, active.grantedEffectLevel[i] or first[i] or true}
+end
 local output = assert(io.open(PROBE_OUTPUT_DIR .. "/catalogue.json", "wb"))
-output:write(assert(json.encode({armour=armour, gear=gear, supports=supports, effects=effects})))
+output:write(assert(json.encode({armour=armour, gear=gear, supports=supports, effects=effects, main_skill=facts})))
 output:close()

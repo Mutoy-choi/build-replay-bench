@@ -113,6 +113,8 @@ class PublicTools:
                "required_jewel_socket_ids": sorted(map(int, t["fixed_jewels"])),
                "fixed_auxiliary": [{"slot": g["slot"], "gems": g["gems"]} for g in t["active_auxiliary"] if g["gems"]],
                "gear_slots": list(t["gear"])}
+        if "main_skill_facts" in t:
+            out["main_skill_facts"] = t["main_skill_facts"]
         if self.g1:
             out["editable_support_sockets"] = [s["index"] for s in t["slots"] if s["fixed"] is None]
         if "matching_socket_quality_bonus" in t:
@@ -163,6 +165,9 @@ class PublicTools:
                            and "mana_multiplier_percent" in levels[str(level)]}
             if multipliers:
                 result["listed_mana_multiplier_percent_by_base_level"] = multipliers
+            # Many descriptions only say what a gem supports. State the effect so its name is not the only clue.
+            result["effects_by_base_level"] = {str(level):deepcopy(levels[str(level)]["stats"])
+                                               for level in sorted(legal_levels) if str(level) in levels}
         return result
 
     def _distances(self, start, bound):

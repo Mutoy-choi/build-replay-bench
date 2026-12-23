@@ -122,6 +122,7 @@ def build(stage, pob, track="templar"):
     write(public / "task.json", {
         "class": character, "skill": skill, "level": 92, "points": points, "gear": gear,
         "fixed_jewels": {}, "active_auxiliary": [], "slots": slots, "floors": FLOORS,
+        "main_skill_facts": catalog["main_skill"],
     })
     write(public / "graph.json", graph)
     write(public / "supports.json", catalog["supports"])
