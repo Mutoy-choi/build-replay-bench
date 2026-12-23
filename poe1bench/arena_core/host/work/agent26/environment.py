@@ -378,6 +378,7 @@ class Environment:
                 "level, main skill, equipment and jewels. Choose the ascendancy, passives, masteries and unlocked supports. "
                 "Your session score is the highest eligible single-target main-skill hit DPS measured by PoB "
                 "before the 600-second deadline. Meet every defense minimum and the 10-second resource check. "
+                f"PhysicalMaximumHitTaken must be at least {self.floors['PhysicalMaximumHitTaken']}. "
                 "If no build qualifies, your score is zero. Ties keep the first measurement. Submission is optional. "
                 "submit_build ends the session and records a separate G1 diagnostic. "
                 "Use only the provided tools. You choose the actions and when to evaluate. "

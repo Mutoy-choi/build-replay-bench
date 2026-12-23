@@ -14,6 +14,8 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
+The current synthetic task version is `poe1-synthetic-3.30-v0.2`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface remains `routes-v4-next`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+
 Each task has a budget of 120 actions, 12 evaluation tickets, and 600 seconds. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
 ## Reproduce from a clean environment
@@ -55,7 +57,7 @@ To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRA
 
 - Common words such as Frenzy, Endurance or Melee remain, because effects are defined with them. Terms such as "ascendancy" and "keystone" also remain. An agent may still guess the game, so the comparison measures reliance on names, not all prior knowledge.
 - Support cards state their effects and `observe_task` states the main skill's facts in both modes. Otherwise a hidden name would also hide what a gem does.
-- The bundled agent ranks gems partly by name, so its anonymous score says nothing about recall. Use `examples/name_free_control.py` as the control: its scores must be identical in both modes.
+- The bundled agent ranks gems partly by name, so its anonymous score says nothing about recall. Use `examples/name_free_control.py` as the control: verify score parity between modes before using it as a name-control comparison.
 - Run `examples/check_name_view.py` after any change to the public text. It exits 1 on any leaked name or ID.
 
 ## Read the results correctly
@@ -77,7 +79,34 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
 
-### Reproducibility baseline
+### Windows defense-floor rerun
+
+The table reports best eligible DPS (eligible evaluations out of 12). Zero means no eligible
+candidate was found under that version's rules. It is not zero raw damage. Both versions
+used the same pinned engine revision and budgets, and each room was replayed with its own
+version using a second engine checkout. All 18 room/replay pairs matched the recorded
+artifacts and candidate XML. These are deterministic controls, not a model leaderboard or
+cross-version ranking.
+
+| Task version | Control | Templar | Ranger | Shadow |
+| --- | --- | ---: | ---: | ---: |
+| v0.1 | Bundled (original names) | 101.644562432 (12/12) | 135.57864471375 (12/12) | 0 (0/12) |
+| v0.1 | Name-free control (original names) | 22.45814272 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+| v0.1 | Name-free control (anonymous, seed 731) | 33.68088 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+| v0.2 | Bundled (original names) | 101.644562432 (12/12) | 0 (0/12) | 0 (0/12) |
+| v0.2 | Name-free control (original names) | 22.45814272 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+| v0.2 | Name-free control (anonymous, seed 731) | 33.68088 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+
+The v0.2 bundled Ranger failed the physical-hit floor on all 12 evaluations. Both bundled
+Shadow runs remained inconclusive because the candidate paid skill costs from energy shield;
+their session score is zero but their G1 submission diagnostic is unscored.
+
+The name-free control is intended to have identical scores across name views. At seed 731,
+Templar already differed across views under v0.1, before this floor change. The table reports
+the modes separately. This run does not establish view invariance, and neither the control
+policy nor the masking rules changed in this task.
+
+### Earlier compatibility baselines
 
 | Run | Templar | Ranger | Shadow |
 | --- | ---: | ---: | --- |

@@ -37,7 +37,7 @@ Shadow is not hard to satisfy: 21 of 25 random legal builds were eligible. The b
 
 ## Next work, in order
 
-Finish one item, push it and hand it over before you start the next. Items 1 to 6 were specified against v1.0.0 and are not implemented.
+Finish one item, push it and hand it over before you start the next. Item 1 was implemented for synthetic task v0.2; see the README rerun. Items 2 to 6 were specified against v1.0.0 and remain open.
 
 1. **Set a real defense floor.** Today a build passes with 1 life and a physical maximum hit of 1. The bundled Ranger agent and every top Ranger build of our searches use this: Chaos Inoculation leaves them at 1 life. Raise the `PhysicalMaximumHitTaken` floor to 1500 on all tracks under a new task version. The judge already measures this value, so no new calculator is needed. Re-judging saved builds under the new floor gives:
 

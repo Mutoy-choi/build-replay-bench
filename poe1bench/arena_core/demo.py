@@ -14,7 +14,7 @@ ARMOUR = "Rarity: MAGIC\nSimple Robe of the Student\nSimple Robe\nItem Level: 40
 FLOORS = {
     "LifeUnreserved": 1, "EnergyShield": 0, "FireResist": -60, "ColdResist": -60,
     "LightningResist": -60, "ChaosResist": -60, "SpellSuppressionChance": 0,
-    "EffectiveSpellSuppressionChance": 0, "PhysicalMaximumHitTaken": 1,
+    "EffectiveSpellSuppressionChance": 0, "PhysicalMaximumHitTaken": 1500,
 }
 XML = f'''<PathOfBuilding>
 <Build className="Templar" level="92" characterLevelAutoMode="false" mainSocketGroup="1" targetVersion="3_0"/>

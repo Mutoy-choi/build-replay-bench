@@ -21,12 +21,15 @@ def room(tmp_path, monkeypatch):
     if runtime:
         monkeypatch.setenv("POE_LINUX_BOOTSTRAP", str(Path(arena_core.__file__).with_name("launch.lua")))
 
-    def open_task(track):
+    def open_task(track, *, with_opening=False):
         identity = assets.suite_identity(track)
         assets.stage_host(tmp_path / "host", identity, track, None, runtime and Path(runtime))
         env = worker.game(tmp_path / "host", tmp_path / "room", track, identity["version"], None, identity["interface"],
                           objective=worker.BEST_ELIGIBLE)
-        return lambda name, **arguments: env.call(name, arguments)["result"]
+        def call(name, **arguments):
+            return env.call(name, arguments)["result"]
+
+        return (env.hello(), call) if with_opening else call
 
     paths = sys.path[:]
     yield open_task

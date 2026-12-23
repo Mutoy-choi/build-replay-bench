@@ -1,4 +1,4 @@
-"""Run the synthetic v0.1 tasks with a public JSONL agent and independent PoB replay."""
+"""Run the synthetic tasks with a public JSONL agent and independent PoB replay."""
 
 import argparse
 import csv
