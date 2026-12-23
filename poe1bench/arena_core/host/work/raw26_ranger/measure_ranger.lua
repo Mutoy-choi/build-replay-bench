@@ -43,6 +43,10 @@ local keys = [[LifeUnreserved EnergyShield FireResist ColdResist LightningResist
     ManaLeechInstanceRate ManaLeechDuration ManaLeechPerHit MaxManaLeechRate ManaOnHit
     Str Dex Int ReqStr ReqDex ReqInt ManaPerSecondCost ManaPercentCost]]
 for k in keys:gmatch("%S+") do r.stats[k] = out[k] end
+-- PoB writes ReqX only when something requires X, but always writes ReqXString. 0 there means "measured, none needed".
+for _,attr in ipairs({"Str","Dex","Int"}) do
+    if out["Req"..attr] == nil and out["Req"..attr.."String"] == 0 then r.stats["Req"..attr] = 0 end
+end
 if os.getenv("POE_ARENA_RULESET") == "g1" then
     if os.getenv("POE_RANGER_SELECTOR_PROBE") == "1" then
         -- Preserve native absence separately from the historical part fallback.
