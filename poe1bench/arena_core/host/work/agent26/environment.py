@@ -176,6 +176,8 @@ class Environment:
             support_tool = next(tool["function"] for tool in self.tool_definitions
                                 if tool["function"]["name"] == "set_supports")
             support_tool["description"] += " Unique inventory names with the Support suffix are accepted."
+        match_names = {"type":"boolean", "description":"Host only. False searches effect text without unique names."}
+        node_fields["match_names"] = support_fields["match_names"] = match_names
         self.tool_definitions = [tool for tool in self.tool_definitions if tool["function"]["name"] != "search_catalog"]
         self.tool_definitions += [
             fn("search_passives", "Find facts about paid passives. Use stat/name phrases or an ascendancy and node_type. "
@@ -437,8 +439,9 @@ class Environment:
         if name == "search_supports":
             filters = {"kind":"support",**args}
             socket = filters.pop("socket",None)
-            if socket is not None:
-                return self.public.search(filters, support_socket=socket)
+            match_names = filters.pop("match_names",True)
+            if socket is not None or not match_names:
+                return self.public.search(filters, support_socket=socket, match_names=match_names)
             return self.dispatch("search_catalog",filters)
         if name == "extend_build":
             patch = {"base_id":args["base_id"]}
@@ -471,7 +474,9 @@ class Environment:
                 if parent not in self.drafts:
                     raise ValueError("unknown draft id")
                 distances = self.draft_distances(parent)
-                return self.public.search(filters, paid_distances=distances, max_added_points=max_points)
+                match_names = filters.pop("match_names",True)
+                return self.public.search(filters, paid_distances=distances, max_added_points=max_points,
+                                          match_names=match_names)
             return self.public.call(name,filters)
         if name in ("observe_task","search_catalog","inspect_entry"): return self.public.call(name,args)
         if name == "list_candidates":

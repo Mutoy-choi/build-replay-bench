@@ -49,6 +49,15 @@ To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRA
 
 `list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. Adding this tool changed the interface to `routes-v4-next`, so results are not comparable with `routes-v3-catalog` rooms.
 
+## Hide names to separate recall from search
+
+`--names anonymous` replaces unique passive, gem, item, class and skill names and every native ID with session symbols. Effect text, numbers, ordering, rules and scoring stay the same. Only the participant pipe is translated. The room keeps original names, so it regrades as usual. The suite records `names` and `name_seed`, and saves what the agent saw to `TRACK/participant-view.jsonl` with its symbol map in `TRACK/name-map.json`. Both files contain game-derived text. Keep them local.
+
+- Common words such as Frenzy, Endurance or Melee remain, because effects are defined with them. Terms such as "ascendancy" and "keystone" also remain. An agent may still guess the game, so the comparison measures reliance on names, not all prior knowledge.
+- Support cards state their effects and `observe_task` states the main skill's facts in both modes. Otherwise a hidden name would also hide what a gem does.
+- The bundled agent ranks gems partly by name, so its anonymous score says nothing about recall. Use `examples/name_free_control.py` as the control: its scores must be identical in both modes.
+- Run `examples/check_name_view.py` after any change to the public text. It exits 1 on any leaked name or ID.
+
 ## Read the results correctly
 
 A completed run may have no eligible build. In `summary.json`, review `outcome`, `g1_score`, `score_reason`, and the replay evidence together. A missing `g1_score` with `inconclusive_submission` is not a measured zero-DPS build. Do not substitute raw damage for the eligible score. Compare agents only under the same task, engine, scoring objective, and budgets. The bundled deterministic runs are reproducibility baselines, not a model leaderboard.

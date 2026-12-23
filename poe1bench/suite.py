@@ -10,11 +10,12 @@ import re
 import shutil
 import subprocess
 import sys
+from secrets import randbelow
 from tempfile import TemporaryDirectory
 from time import monotonic
 
 from . import arena, metrics, search_participant
-from .arena_core import assets, worker
+from .arena_core import assets, masking, worker
 
 
 
@@ -34,13 +35,28 @@ def _finish_jsonl(process):
             pass  # _PolicyProcess still enforces termination on context exit.
 
 
-def _play(host, command, policy_sha256=None):
+def _play(host, command, policy_sha256=None, *, name_seed=None, record=None):
+    """Run the participant behind its name view and keep exactly what crossed its pipes."""
+    opening = host.read_opening()
+    view = masking.View(host.names, name_seed)
+    transcript = []
+    end = _exchange(host, view, view.opening(opening), command, policy_sha256, transcript)
+    text = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in transcript).encode()
+    if record is not None:
+        record.mkdir(parents=True, exist_ok=True)
+        (record / "participant-view.jsonl").write_bytes(text)
+        assets.write(record / "name-map.json", view.mapping())
+    return {**end, "view": {"names": "anonymous" if view.anonymous else "original", "name_seed": name_seed,
+                            "transcript_sha256": sha256(text).hexdigest()}}
+
+
+def _exchange(host, view, event, command, policy_sha256, transcript):
     """Start a fresh trusted child. Only public JSONL crosses its pipes."""
     keep = {"SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR"}
     env = {key: value for key, value in os.environ.items() if key.upper() in keep}
     env["PYTHONUTF8"] = "1"
-    event = host.read_opening()
     applied = 0
+    transcript.append({"to_agent": event})
     with TemporaryDirectory(prefix="poe-jsonl-") as cwd, search_participant._PolicyProcess(
             command, cwd=cwd, env=env, policy_sha256=policy_sha256) as agent:
         while not event.get("done"):
@@ -55,10 +71,14 @@ def _play(host, command, policy_sha256=None):
                 return {"stop": "wall_limit" if fault == "policy_timeout" else "provider_fault",
                         "applied_actions": applied, "agent_fault": fault}
             action = worker.decode_action(response["message"]["content"])
+            transcript.append({"from_agent": action})
+            action = view.action(action)
             raw = host.dispatch(json.dumps(action, allow_nan=False).encode() + b"\n")
             event = json.loads(raw) if raw.endswith(b"\n") else host.recover_reply(action, applied)
             if event is None:
                 break
+            event = view.reply(event)
+            transcript.append({"to_agent": event})
             applied += 1
         _finish_jsonl(agent.process)
     return {"stop": "wall_limit" if event is None else "host_closed", "applied_actions": applied}
@@ -156,9 +176,12 @@ def _run(args, row, command):
                 raise ValueError("Synthetic task, objective or engine differs from the sealed room")
             end = assets.read(room / "participant-end.json")
             row["play_seconds"] = None
+            shown = end.get("view") or {}
+            row.update(names=shown.get("names"), name_seed=shown.get("name_seed"))
         else:
             end = arena.run_host(options, identity, track, room,
-                                 participant=lambda host: _play(host, command, row["baseline_sha256"]))
+                                 participant=lambda host: _play(
+                                     host, command, row["baseline_sha256"], name_seed=row["name_seed"], record=root))
             row["play_seconds"] = monotonic() - started
         row.update(seal_sha256=assets.digest(seal), runtime_sha256=assets.read(seal)["engine"]["lua_sha256"])
         used = assets.read(room / "summary.json")["budget"]
@@ -195,6 +218,9 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True, help="Fresh directory for rooms, receipts and summaries")
     parser.add_argument("--track", action="append", choices=assets.SUITE_TRACKS, help="Repeat to select tasks (default all)")
     parser.add_argument("--agent-id", help="Public model/configuration label for this external agent")
+    parser.add_argument("--names", choices=("original", "anonymous"), default="original",
+                        help="anonymous replaces unique passive, gem, item, class and skill names and all IDs with symbols")
+    parser.add_argument("--name-seed", type=int, help="Symbol assignment for --names anonymous (default random, recorded)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--regrade", type=Path, metavar="ROOM",
                       help="Replay one sealed suite room with --track and an external fresh --out")
@@ -202,6 +228,13 @@ def main(argv=None):
                       help="Last option. Trusted JSONL executable and arguments, with absolute file paths")
     args = parser.parse_args(argv)
     tracks = args.track or assets.SUITE_TRACKS
+    if args.name_seed is not None and args.names != "anonymous":
+        parser.error("--name-seed requires --names anonymous")
+    if args.regrade and args.names != "original":
+        parser.error("A regrade reads the name view from the sealed room")
+    name_seed = args.name_seed
+    if args.names == "anonymous" and name_seed is None:
+        name_seed = randbelow(2**32)
     if len(set(tracks)) != len(tracks):
         parser.error("Select each track once")
     args.pob, args.replay_pob, args.out = args.pob.resolve(), args.replay_pob.resolve(), args.out.resolve()
@@ -249,6 +282,7 @@ def main(argv=None):
                           "baseline_sha256": policy_digest, "objective": arena.BEST_ELIGIBLE,
                           "python": sys.version.split()[0], "platform": sys.platform, "pob_commit": assets.PIN,
                           "version": assets.suite_identity(track)["version"],
+                          "names": args.names, "name_seed": name_seed,
                           "status": "not_started", "failure_type": None, "score": None,
                           "seal_sha256": None, "regrade_sha256": None} for track in tracks]}
     for row in summary["tasks"]:

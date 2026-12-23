@@ -3,6 +3,8 @@ from collections import deque
 from copy import deepcopy
 import re
 
+from poe1bench.arena_core import masking
+
 
 MECHANICS = {
     "shadow": "Spark of the Nova via fixed High-Impact Mine. Score the one-hit Spark part; no manual charges or extra projectile hits. Fund mine throwing and reservation for ten seconds. The resource schedule may spend finite mana-flask charges.",
@@ -100,6 +102,33 @@ class PublicTools:
             self.node_index[i] = _text_words(" ".join(lines))
         self.support_index = {name: _text_words(" ".join([name, s["tags"], s["description"], *s.get("stat_names", ())]))
                               for name, s in supports.items()}
+        effect_text = [line for n in self.nodes.values() for line in
+                       (*n.get("stats", ()), *(line for o in n.get("mastery_options", ()) for line in o["stats"]))]
+        effect_text += [text for s in supports.values() for text in (s["tags"], s["description"])]
+        effect_text += [n["name"] for n in self.nodes.values() if n["type"] not in masking.UNIQUE_TYPES]
+        unique = {n["name"] for n in self.nodes.values() if n["type"] in masking.UNIQUE_TYPES}
+        self.proper = masking.proper_words(
+            {*unique, *supports, *(a["name"] for a in self.asc), *masking.SKILL_NAMES, task["skill"][0], task["class"]},
+            [text for text in effect_text if text not in unique])
+        # Search terms for a participant whose names are hidden: exactly the text that participant can read.
+        self.nameless_nodes = {
+            i: _text_words(masking.without_skill_names(" ".join(
+                ([] if n["type"] in masking.UNIQUE_TYPES else [n["name"]]) + [n["type"], *n.get("stats", ()),
+                 *(line for o in n.get("mastery_options", ()) for line in o["stats"])])))
+            for i, n in self.nodes.items()}
+        self.nameless_supports = {
+            name: _text_words(masking.without_skill_names(" ".join(
+                [s["tags"], s["description"], *(masking.neutral_stat_id(x, self.proper) for x in s.get("stat_names", ()))])))
+            for name, s in supports.items()}
+
+    def name_catalog(self):
+        """Names and IDs for the private controller. Never part of a public reply."""
+        return {"nodes": [[i, n["type"], n["name"], n.get("ascendancy")] for i, n in sorted(self.nodes.items())],
+                "effects": sorted({o["id"] for n in self.nodes.values() for o in n.get("mastery_options", ())}),
+                "supports": sorted(self.supports), "ascendancies": [a["name"] for a in self.asc],
+                "active_effects": sorted({e["id"] for s in self.supports.values() for e in s.get("active_effects", ())}),
+                "fixed_supports": sorted(self.fixed - {self.task["skill"][0]}), "class": self.task["class"],
+                "skill": self.task["skill"][0], "proper_words": sorted(self.proper)}
 
     def observe(self, include_gear=False):
         t = self.task
@@ -184,8 +213,10 @@ class PublicTools:
                     queue.append(j)
         return found
 
-    def search(self, a, *, paid_distances=None, max_added_points=None, support_socket=None):
+    def search(self, a, *, paid_distances=None, max_added_points=None, support_socket=None, match_names=True):
         kind = a["kind"]
+        support_index = self.support_index if match_names else self.nameless_supports
+        node_index = self.node_index if match_names else self.nameless_nodes
         if support_socket is not None and kind != "support":
             raise ValueError("Physical socket filtering applies only to support gems")
         query = a.get("query", "").strip()
@@ -195,7 +226,7 @@ class PublicTools:
             if any(k in a for k in ("ascendancy", "node_type", "near", "max_hops")):
                 raise ValueError("Node filters apply only to kind=node.")
             found = [n for n in self.supports if (not a.get("selectable_only", True) or self._selectable(n))
-                     and terms <= self.support_index[n]]
+                     and terms <= support_index[n]]
             if support_socket is not None:
                 slot = next((slot for slot in self.task["slots"]
                              if slot["index"] == support_socket and slot["fixed"] is None),None)
@@ -222,7 +253,7 @@ class PublicTools:
                 if a["near"] not in self.nodes:
                     raise ValueError("Unknown near node ID.")
                 distances = self._distances(a["near"], a.get("max_hops", len(self.nodes)))
-            found = [i for i,n in self.nodes.items() if terms <= self.node_index[i]
+            found = [i for i,n in self.nodes.items() if terms <= node_index[i]
                      and (lane is None or lane == (n.get("ascendancy") or "ordinary"))
                      and ("node_type" not in a or a["node_type"] == n["type"])
                      and (not self.g2 or "node_type" in a or n["type"] not in {"ClassStart","AscendClassStart"})

@@ -557,7 +557,7 @@ class ArenaTransport:
         self.process, self.room = process, room
         self.stdin, self.stdout = process.stdin, process.stdout
         self.io = PipeCalls("poe-arena-worker")
-        self.opening_proof = None
+        self.opening_proof = self.names = None
 
     def _call(self, phase, seconds, operation):
         try:
@@ -578,9 +578,9 @@ class ArenaTransport:
             opening = self.stdout.readline()
             if not opening.endswith(b"\n"):
                 raise ValueError("Arena worker closed without a complete public opening")
-            return deadline, proof, json.loads(opening)
+            return deadline, proof, preamble.get("names"), json.loads(opening)
 
-        self.deadline, self.opening_proof, opening = self._call("opening", _WORKER_START_SECONDS, read)
+        self.deadline, self.opening_proof, self.names, opening = self._call("opening", _WORKER_START_SECONDS, read)
         return opening
 
     def dispatch(self, packet):

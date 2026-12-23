@@ -185,7 +185,7 @@ def serve(env, limit, *, managed_transport=False):
     reason = "eof"
     try:
         if managed_transport:
-            emit({"type": "arena_clock", "deadline": deadline})
+            emit({"type": "arena_clock", "deadline": deadline, "names": env.public.name_catalog()})
         emit(env.hello())
         fd = separate_participant_stdin()
         Thread(target=stdin_lines, args=(queue, fd), daemon=True).start()
