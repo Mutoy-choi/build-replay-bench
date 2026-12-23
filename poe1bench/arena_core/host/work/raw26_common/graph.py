@@ -138,6 +138,12 @@ class Graph:
             return set(self.base)
         return {self.start} | {i for i in plan.get("nodes",[]) if i in self.nodes and not self.nodes[i].get("ascendancy")}
 
+    def owned(self, plan, side):
+        """Allocated nodes of one side of a saved plan, with its free start."""
+        if side is None:
+            return self._ordinary(plan)
+        return {self.asc[side]["start_id"]} | {i for i in plan["nodes"] if self.nodes[i].get("ascendancy") == side}
+
     def draft_distances(self, plan, *, include_unselected=False):
         """Paid distances from one saved state without choosing any targets."""
         _, dist = self._reach(self._ordinary(plan), None)

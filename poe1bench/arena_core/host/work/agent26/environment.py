@@ -183,6 +183,16 @@ class Environment:
                "Use queries to look up multiple independent phrases in one action.", obj(node_fields)),
             fn("search_supports", "Look up support names, tags and gem effects using short query phrases. "
                "Use next_offset for a new page.", obj(support_fields)),
+            fn("list_next_passives", "List the unallocated passives a saved draft can reach next, nearest first, with the "
+               "points each costs and the connecting nodes that plan_build or extend_build would buy on the way. "
+               "Covers the main tree and the draft's chosen ascendancy. Spends no evaluation ticket.",
+               obj({"draft_id":text_field("A draft id from this episode, initially d0."),
+                    "max_points":{"type":"integer","minimum":1,"maximum":10,"default":1,
+                                  "description":"Greatest total cost including connecting nodes. 1 lists direct neighbors."},
+                    "ascendancy":text_field("Use ordinary for the main tree or the draft's chosen ascendancy. Omit for both."),
+                    "node_type":{"type":"string","enum":["Normal","Notable","Keystone","Mastery","Socket"]},
+                    "offset":{"type":"integer","minimum":0,"default":0},
+                    "limit":{"type":"integer","minimum":1,"maximum":40,"default":20}},["draft_id"])),
         ]
 
     @lru_cache(maxsize=8)
@@ -202,6 +212,43 @@ class Environment:
         options["limit"] = min(8,options.get("limit",8))
         return {"pages":[{"query":query, **self.dispatch("search_catalog", {**options, "query":query})}
                          for query in dict.fromkeys(query_list)]}
+
+    def list_next(self, args):
+        """The routing frontier of one draft. Paths are the ones the target planner itself would attach."""
+        key = args["draft_id"]
+        if key not in self.drafts:
+            raise ValueError("unknown draft id")
+        plan, graph, nodes = self.drafts[key]["plan"], self.drafter.graph, self.public.nodes
+        chosen, lane = plan["ascendancy"], args.get("ascendancy")
+        if lane not in (None, "ordinary", chosen):
+            raise ValueError("Use ordinary or the ascendancy chosen in this draft")
+        remaining = [cap-used for cap,used in zip(self.drafter.task["points"], plan["points_used"])]
+        sides = [(None,remaining[0])] if lane in (None,"ordinary") else []
+        if chosen and lane in (None,chosen):
+            sides.append((chosen,remaining[1]))
+        found = {}
+        for side,left in sides:
+            picked = graph.owned(plan, side)
+            parent,cost = graph._reach(picked, side)
+            for i,points in cost.items():
+                if 0 < points <= min(left, args.get("max_points",1)):
+                    path, step = [], parent[i]
+                    while step not in picked:
+                        path.append(step)
+                        step = parent[step]
+                    found[i] = (points, path[::-1])
+        kind = args.get("node_type")
+        ordered = sorted((i for i in found if kind in (None,nodes[i]["type"])),
+                         key=lambda i:(found[i][0], nodes[i]["name"].casefold(), i))
+        counts = {}
+        for i in ordered:
+            counts[str(found[i][0])] = counts.get(str(found[i][0]),0)+1
+        offset,limit = args.get("offset",0),args.get("limit",20)
+        return {"draft_id":key, "points_remaining":remaining, "total":len(ordered), "count_by_points":counts, "offset":offset,
+                "next_offset":offset+limit if offset+limit < len(ordered) else None,
+                "entries":[{**self.public._node_card(nodes[i]), "additional_paid_points":found[i][0],
+                            "path":[{"id":j,"name":nodes[j]["name"],"type":nodes[j]["type"]} for j in found[i][1]]}
+                           for i in ordered[offset:offset+limit]]}
 
     def draft_view(self, key):
         draft = self.drafts[key]
@@ -385,6 +432,8 @@ class Environment:
     def dispatch(self,name,args):
         if name == "search_passives":
             return self.search_passives(args)
+        if name == "list_next_passives":
+            return self.list_next(args)
         if name == "search_supports":
             filters = {"kind":"support",**args}
             socket = filters.pop("socket",None)

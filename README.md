@@ -45,6 +45,10 @@ Use two distinct checkouts; do not open the PoB GUI in either one before the run
 
 To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRACK/room --out FRESH_DIRECTORY` with the same engine flags. The output must be outside the original run. A custom agent uses `--agent-id PUBLIC_LABEL --agent ABSOLUTE_COMMAND ...` as the last option; use a trusted executable and do not include secrets in its arguments. It communicates over newline-delimited JSON on stdin/stdout. See the example below for the tested protocol.
 
+## Explore from the current tree
+
+`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. Adding this tool changed the interface to `routes-v4-next`, so results are not comparable with `routes-v3-catalog` rooms.
+
 ## Read the results correctly
 
 A completed run may have no eligible build. In `summary.json`, review `outcome`, `g1_score`, `score_reason`, and the replay evidence together. A missing `g1_score` with `inconclusive_submission` is not a measured zero-DPS build. Do not substitute raw damage for the eligible score. Compare agents only under the same task, engine, scoring objective, and budgets. The bundled deterministic runs are reproducibility baselines, not a model leaderboard.

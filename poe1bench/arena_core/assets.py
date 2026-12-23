@@ -15,10 +15,10 @@ G1_SUFFIX = "-g1"
 G1_LIFE_SUFFIX = "-g1-life"
 G2_SUFFIX = "-g2"
 G2_ROUTES_SUFFIX = "-g2-routes"
-CATALOG_ROUTES = "routes-v3-catalog"
+CATALOG_ROUTES = "routes-v4-next"
 PUBLIC_SUITE = "poe1-synthetic-3.30-v0.1"
 SUITE_TRACKS = ("templar", "ranger", "shadow")
-STATEFUL_ROUTES = ("routes-v3", CATALOG_ROUTES)
+STATEFUL_ROUTES = ("routes-v3", "routes-v3-catalog", CATALOG_ROUTES)
 ROUTE_INTERFACES = ("routes", "routes-v2", *STATEFUL_ROUTES)
 
 

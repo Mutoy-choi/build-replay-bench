@@ -18,7 +18,7 @@ from .arena_core import assets
 
 
 _EDIT_TOOLS = ("plan_build", "plan_exact_tree", "extend_build", "set_supports")
-_SEARCH_TOOLS = ("search_catalog", "search_passives", "search_supports")
+_SEARCH_TOOLS = ("search_catalog", "search_passives", "search_supports", "list_next_passives")
 _INSPECT_TOOLS = ("observe_task", "inspect_entry", "get_draft", "list_candidates")
 
 
