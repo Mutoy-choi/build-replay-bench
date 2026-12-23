@@ -32,8 +32,8 @@ FIXTURE_ITEMS = (
     ("Divine Mana Flask", "Mana Flask"), ("Crude Bow", "Bow"),
 )
 SIMULATOR = (("Native PoB", "The native simulator"), ("PoB's", "the simulator's"), ("PoB", "the simulator"))
-ID_LISTS = {"goals", "asc_goals", "before_jewels", "exact_nodes", "nodes", "connector_nodes",
-            "required_jewel_socket_ids", "required_jewel_sockets", "missing_jewels"}
+ID_LISTS = {"goals", "asc_goals", "remove_goals", "remove_asc_goals", "before_jewels", "exact_nodes", "nodes",
+            "connector_nodes", "required_jewel_socket_ids", "required_jewel_sockets", "missing_jewels"}
 _ERROR_IDS = re.compile(r"^(unknown_exact_nodes|wrong_branch_or_free_start|unconnected_exact_nodes|mastery_site_mismatch"
                         r"|repeated_mastery_site|target_rejected|missing_required_jewel_sockets)(?=:)")
 NOTICE = (" Unique passives, gems, items, classes and skills carry arbitrary session symbols instead of names. "

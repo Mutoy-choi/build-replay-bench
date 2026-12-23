@@ -14,7 +14,7 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.2`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface remains `routes-v4-next`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.2`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v5-remove`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
 Each task has a budget of 120 actions, 12 evaluation tickets, and 600 seconds. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
@@ -49,7 +49,7 @@ To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRA
 
 ## Explore from the current tree
 
-`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. Adding this tool changed the interface to `routes-v4-next`, so results are not comparable with `routes-v3-catalog` rooms.
+`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. `extend_build` adds targets to a draft and drops them again with `remove_goals` or `remove_asc_goals`, which refunds connecting nodes that nothing else needs. These changes moved the interface from `routes-v3-catalog` to `routes-v5-remove`. Rooms recorded under another interface are not comparable.
 
 ## Hide names to separate recall from search
 
@@ -81,7 +81,7 @@ On Windows, omit `--runtime` and use the full Windows paths to Python and the ex
 
 ### Windows defense-floor rerun
 
-The table reports best eligible DPS (eligible evaluations out of 12). Zero means no eligible
+These runs used the interface `routes-v4-next`. The table reports best eligible DPS (eligible evaluations out of 12). Zero means no eligible
 candidate was found under that version's rules. It is not zero raw damage. Both versions
 used the same pinned engine revision and budgets, and each room was replayed with its own
 version using a second engine checkout. All 18 room/replay pairs matched the recorded

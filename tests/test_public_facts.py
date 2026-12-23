@@ -22,7 +22,7 @@ def test_new_task_exposes_and_enforces_the_physical_floor(room, track):
     field = "PhysicalMaximumHitTaken"
 
     assert opening["version"] == f"poe1-synthetic-3.30-v0.2-{track}-g1"
-    assert opening["interface"] == "routes-v4-next"
+    assert opening["interface"] == "routes-v5-remove"
     assert f"{field} must be at least 1500." in opening["instructions"]
     assert task["defense_floors"][field] == 1500
 

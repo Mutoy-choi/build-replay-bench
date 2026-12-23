@@ -152,10 +152,13 @@ class Environment:
                 fields[key]["maxItems"] = 24
                 if key != "before_jewels":
                     extensions[key] = {**fields[key], "description":"Append this short list of paid target IDs."}
+                    extensions["remove_"+key] = {**fields[key], "description":
+                        "Drop these current targets first. Connecting nodes that nothing else needs are refunded."}
             gem = obj({"socket":{"type":"integer","enum":self.editable_sockets},
                        "name":{"type":"string","minLength":1,"maxLength":160}},["socket","name"])
             self.tool_definitions += [
-                fn("extend_build", "Append chosen IDs to a saved goal-mode build. The existing targets and gems stay.",
+                fn("extend_build", "Append chosen IDs to a saved goal-mode build, or drop targets with remove_goals or "
+                   "remove_asc_goals. The other targets and gems stay.",
                    obj(extensions,["base_id"])),
                 fn("set_supports", "Select exact support names by physical socket ID on a saved draft. "
                    "Use search_supports with socket to inspect compatible choices. Other slots and the tree stay.",
@@ -447,6 +450,7 @@ class Environment:
         if name == "extend_build":
             patch = {"base_id":args["base_id"]}
             patch.update({"add_"+key:args[key] for key in ("goals","asc_goals") if key in args})
+            patch.update({key:args[key] for key in ("remove_goals","remove_asc_goals") if key in args})
             return self.dispatch("plan_build",patch)
         if name == "set_supports":
             parent = args["base_id"]
@@ -493,15 +497,19 @@ class Environment:
             patch={k:v for k,v in args.items() if k!="base_id"}
             action=copy.deepcopy(self.drafts[parent]["action"]) if parent!="d0" else {}
             for field in ("goals","asc_goals"):
-                append = "add_"+field
-                if append not in patch:
+                append, remove = "add_"+field, "remove_"+field
+                if append not in patch and remove not in patch:
                     continue
                 if self.routes and "exact_nodes" in action:
                     raise ValueError(f"The base draft {parent} is exact. Use {field} to replace it with goal mode, "
                                      "or use add_* from a goal-mode draft. Replacing the mode keeps supports.")
                 if "base_id" not in args or field in patch or "exact_nodes" in (action.keys() | patch.keys()):
                     raise ValueError(f"{append} requires a goal-mode base_id and cannot replace {field}")
-                patch[field] = list(dict.fromkeys(action.get(field,[]) + patch.pop(append)))
+                dropped, current = set(patch.pop(remove,())), action.get(field,[])
+                if dropped - set(current):
+                    raise ValueError(f"{remove} accepts only the current {field} of {args['base_id']}. "
+                                     "get_draft lists them. A connecting node is not a target")
+                patch[field] = list(dict.fromkeys([i for i in current if i not in dropped] + patch.pop(append,[])))
             if "exact_nodes" in patch:
                 for key in ("before_jewels","goals","asc_goals"): action.pop(key,None)
             elif any(key in patch for key in ("before_jewels","goals","asc_goals")): action.pop("exact_nodes",None)
