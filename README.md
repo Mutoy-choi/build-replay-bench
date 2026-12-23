@@ -57,7 +57,7 @@ To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRA
 
 - Common words such as Frenzy, Endurance or Melee remain, because effects are defined with them. Terms such as "ascendancy" and "keystone" also remain. An agent may still guess the game, so the comparison measures reliance on names, not all prior knowledge.
 - Support cards state their effects and `observe_task` states the main skill's facts in both modes. Otherwise a hidden name would also hide what a gem does.
-- The bundled agent ranks gems partly by name, so its anonymous score says nothing about recall. Use `examples/name_free_control.py` as the control: verify score parity between modes before using it as a name-control comparison.
+- The bundled agent ranks gems partly by name, so its anonymous score says nothing about recall. Use `examples/name_free_control.py` as the control: its actions and scores must be identical in both modes, and `tests/test_name_free_control.py` checks that for 20 name seeds per track.
 - Run `examples/check_name_view.py` after any change to the public text. It exits 1 on any leaked name or ID.
 
 ## Read the results correctly
@@ -92,19 +92,19 @@ cross-version ranking.
 | --- | --- | ---: | ---: | ---: |
 | v0.1 | Bundled (original names) | 101.644562432 (12/12) | 135.57864471375 (12/12) | 0 (0/12) |
 | v0.1 | Name-free control (original names) | 22.45814272 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
-| v0.1 | Name-free control (anonymous, seed 731) | 33.68088 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+| v0.1 | Name-free control before its fix (anonymous, seed 731) | 33.68088 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
 | v0.2 | Bundled (original names) | 101.644562432 (12/12) | 0 (0/12) | 0 (0/12) |
 | v0.2 | Name-free control (original names) | 22.45814272 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
-| v0.2 | Name-free control (anonymous, seed 731) | 33.68088 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+| v0.2 | Name-free control before its fix (anonymous, seed 731) | 33.68088 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
 
 The v0.2 bundled Ranger failed the physical-hit floor on all 12 evaluations. Both bundled
 Shadow runs remained inconclusive because the candidate paid skill costs from energy shield;
 their session score is zero but their G1 submission diagnostic is unscored.
 
-The name-free control is intended to have identical scores across name views. At seed 731,
-Templar already differed across views under v0.1, before this floor change. The table reports
-the modes separately. This run does not establish view invariance, and neither the control
-policy nor the masking rules changed in this task.
+The two Templar rows that differ at seed 731 came from a fault in the control, not from the name
+view. It broke a tie between ascendancies by their names. The control now takes the first one
+listed. On Linux with v0.2 it scores 22.45814272 (10/12) on Templar with original names and with
+name seeds 5 and 731, and 42.433719930202 (2/12) on Ranger with original names and seed 731.
 
 ### Earlier compatibility baselines
 

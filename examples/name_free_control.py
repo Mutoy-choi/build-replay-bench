@@ -40,6 +40,7 @@ node_rank = bundled.node_rank
 bundled.gem_rank = gem_rank
 bundled.node_rank = lambda card, query: (*node_rank(card, query)[:2], order["id", card["id"]])
 bundled.Policy.initial_gems.__kwdefaults__["rank"] = gem_rank
+bundled.Policy.lane_rank = staticmethod(lambda lane: (*lane[:2], -order["name", lane[2]]))
 
 policy = bundled.Policy(json.loads(sys.stdin.buffer.readline()))
 while action := policy.choose():

@@ -300,6 +300,11 @@ class Policy:
             return (yield tool("set_supports", base_id=parent, gems=[{"socket": socket, "name": name}]))
         return None
 
+    @staticmethod
+    def lane_rank(lane):
+        """Rank (picks, entries, ascendancy, goals). A tie falls to the ascendancy's name."""
+        return lane
+
     def can_repair(self):
         return self.budget["evaluations_remaining"] and self.budget["actions_remaining"] > 6
 
@@ -316,7 +321,7 @@ class Policy:
             previous = yield tool("get_draft", draft_id=parent["draft_id"])
             excluded_targets.update(previous.get("goals", ()))
             themes = list(dict.fromkeys([*deficiency_themes(fractions(parent)), *themes]))
-        alternate = max((lane for lane in lanes if lane[2] not in used_ascendancies), default=None)
+        alternate = max((lane for lane in lanes if lane[2] not in used_ascendancies), key=self.lane_rank, default=None)
         if alternate:
             _, _, plan["ascendancy"], plan["asc_goals"] = alternate
             used_ascendancies.add(plan["ascendancy"])
@@ -382,7 +387,7 @@ class Policy:
                     lanes.append((len(picks), len(page["entries"]), name, picks))
             initial = {"supports": [gems[i] for i in sockets]}
             if lanes:
-                _, _, initial["ascendancy"], initial["asc_goals"] = max(lanes)
+                _, _, initial["ascendancy"], initial["asc_goals"] = max(lanes, key=self.lane_rank)
             draft = yield tool("plan_build", **initial)
             if not draft.get("ready") and lanes:
                 draft = yield tool("plan_build", supports=initial["supports"])

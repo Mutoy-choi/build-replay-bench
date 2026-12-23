@@ -29,6 +29,7 @@ def room(tmp_path, monkeypatch):
         def call(name, **arguments):
             return env.call(name, arguments)["result"]
 
+        call.reply, call.catalog = env.call, env.public.name_catalog
         return (env.hello(), call) if with_opening else call
 
     paths = sys.path[:]
