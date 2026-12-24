@@ -37,7 +37,7 @@ def test_thought_excluded_and_multiple_api_calls_not_collapsed():
 def test_modes_log_raw_and_usage_without_silent_retry(tmp_path, mode):
     args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
                               mode=mode, thinking_tokens=12, answer_tokens=32,
-                              context_input_limit=100, temperature=0.2, seed=1729)
+                              context_input_limit=100, context_keep=70, temperature=0.2, seed=1729)
     c = connector.Connector(args)
     c.opening({"tools": TOOLS})
     seen = []
@@ -69,7 +69,7 @@ def test_modes_log_raw_and_usage_without_silent_retry(tmp_path, mode):
 def test_provider_error_is_recorded_not_retried(tmp_path):
     args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
                               mode="raw", thinking_tokens=0, answer_tokens=8,
-                              context_input_limit=100, temperature=0.2, seed=1729)
+                              context_input_limit=100, context_keep=70, temperature=0.2, seed=1729)
     c = connector.Connector(args)
     c.opening({"tools": TOOLS})
     calls = []
@@ -89,7 +89,7 @@ def test_provider_error_is_recorded_not_retried(tmp_path):
 def test_answer_above_the_cap_costs_one_action(tmp_path):
     args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
                               mode="schema", thinking_tokens=4, answer_tokens=1,
-                              context_input_limit=100, temperature=0.2, seed=1729)
+                              context_input_limit=100, context_keep=70, temperature=0.2, seed=1729)
     c = connector.Connector(args)
     c.opening({"tools": TOOLS})
     raw = json.dumps(CALL)
@@ -109,12 +109,12 @@ def test_answer_above_the_cap_costs_one_action(tmp_path):
 def test_context_drops_complete_turns_without_retry(tmp_path):
     args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
                               mode="raw", thinking_tokens=0, answer_tokens=16,
-                              context_input_limit=100, temperature=0.2, seed=1729)
+                              context_input_limit=100, context_keep=70, temperature=0.2, seed=1729)
     c = connector.Connector(args)
     c.opening({"tools": TOOLS})
     c.feedback("first", {}, {"ok": True})
     c.feedback("second", {}, {"ok": True})
-    counts = iter([150, 80])
+    counts = iter([150, 60])
     calls = []
     raw = json.dumps(CALL)
     def post(endpoint, body):
@@ -152,7 +152,7 @@ def test_schema_lets_every_tool_call_end():
 def test_reply_cut_at_the_token_limit_is_labelled(tmp_path):
     args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
                               mode="schema", thinking_tokens=0, answer_tokens=8,
-                              context_input_limit=100, temperature=0.2, seed=1729)
+                              context_input_limit=100, context_keep=70, temperature=0.2, seed=1729)
     c = connector.Connector(args)
     c.opening({"tools": TOOLS})
     raw = '{"name":"extend_build","arguments":{"goals":[1,1,1,'
@@ -164,3 +164,33 @@ def test_reply_cut_at_the_token_limit_is_labelled(tmp_path):
     assert read_reply(connector.frame_text(raw))[1] == "refused"
     row = json.loads((tmp_path / "usage.jsonl").read_text().splitlines()[-1])
     assert row["problem"] == "cut_at_token_limit"
+
+
+def test_full_window_is_cut_in_one_block(tmp_path):
+    """The kept turns stay an unchanged prefix for several turns, so the server can reuse what it has read."""
+    args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
+                              mode="schema", thinking_tokens=0, answer_tokens=8,
+                              context_input_limit=100, context_keep=70, temperature=0.2, seed=1729)
+    c = connector.Connector(args)
+    c.opening({"tools": TOOLS})
+    timings = {"cache_n": 60, "prompt_n": 10, "prompt_ms": 5.0, "predicted_n": 4, "predicted_ms": 8.0}
+    # The opening counts 20 tokens and each stored turn 10.
+    c.post = lambda endpoint, body: (
+        {"input_tokens": 20 + 5 * (len(body["messages"]) - 2)} if endpoint.endswith("/input_tokens") else
+        {"tokens": [1]} if endpoint == "/tokenize" else
+        {"choices": [{"message": {"content": json.dumps(CALL)}, "finish_reason": "stop"}], "timings": timings})
+    dropped = []
+    for _ in range(14):
+        raw, message = c.next_reply()
+        c.feedback(raw, message, {"ok": True})
+        row = json.loads((tmp_path / "usage.jsonl").read_text().splitlines()[-1])
+        assert row["counted_input"] <= 100 and row["timings"] == timings
+        dropped.append(row["dropped_turns"])
+    assert dropped == [0] * 9 + [4, 0, 0, 0, 4]
+
+
+def test_context_keep_defaults_below_the_limit():
+    base = ["--server", "http://127.0.0.1:1", "--model", "m", "--log", "x", "--mode", "schema"]
+    assert connector.parse_args(base).context_keep == 9800
+    with pytest.raises(SystemExit):
+        connector.parse_args(base + ["--context-keep", "20000"])

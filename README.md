@@ -96,6 +96,10 @@ answer above its own retokenized answer cap is sent as an empty reply, so it cos
 one action and the run goes on. The log keeps the full text.
 Retokenized counts are diagnostics; record the server usage separately. Use
 an input limit below the server context size minus that completion bound.
+When the conversation passes `--context-input-limit`, the connector drops the
+oldest complete turns until `--context-keep` tokens remain (70% of the limit by
+default). Cutting a little on every turn would make the server read the kept
+turns again each time.
 No API key, private endpoint, model weights or remote service is needed.
 
 ```bash
@@ -103,7 +107,7 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 The fresh connector log is local only. It contains mode, bounded turn settings,
-answer text, server finish reason, server token usage, separately retokenized
+answer text, server finish reason, server token usage and timings, separately retokenized
 thought/answer counts, elapsed time, and any failure. Keep it and the room
 transcript off GitHub. The server's separate reasoning field and recognised thought blocks are neither forwarded nor stored by the connector.
 
