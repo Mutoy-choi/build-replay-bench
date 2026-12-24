@@ -164,8 +164,8 @@ def targets(pages, field, cap, limit=6, forbidden=()):
 class Policy:
     def __init__(self, opening, clock=monotonic, *, variant="baseline"):
         self.interface = opening.get("interface")
-        if self.interface not in ("routes-v7-actions", "routes-v10-parser") or opening.get("draft_id") != "d0":
-            raise ValueError("Expected an empty routes-v7-actions or routes-v10-parser room")
+        if self.interface not in ("routes-v7-actions", "routes-v11-plan") or opening.get("draft_id") != "d0":
+            raise ValueError("Expected an empty routes-v7-actions or routes-v11-plan room")
         if variant not in POLICIES:
             raise ValueError("Unknown search policy variant")
         self.variant = variant

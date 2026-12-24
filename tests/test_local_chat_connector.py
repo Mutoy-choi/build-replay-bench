@@ -250,3 +250,14 @@ def test_arguments(tmp_path):
     for wrong in (["relative.jsonl"], [str(tmp_path / "x"), "--context-keep", "20000"]):
         with pytest.raises(SystemExit):
             connector.parse_args(base + wrong)
+
+def test_seed_changes_each_turn_but_not_each_retry(start):
+    server = Server([URLError("refused"), answer(), answer()])
+    c = start(server, seed=1729)
+    for _ in range(2):
+        c.feedback(*c.next_reply(), EVENT)
+    chats = [body["seed"] for endpoint, body in server.seen if endpoint == CHAT]
+    counts = [body["seed"] for endpoint, body in server.seen if endpoint == COUNT]
+    assert chats == [1730,1730,1731]
+    assert counts == [1730,1731]
+    assert last(c)["seed"] == 1731

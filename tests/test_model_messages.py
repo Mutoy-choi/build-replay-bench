@@ -85,9 +85,9 @@ def test_a_shortened_error_keeps_its_count_when_names_are_hidden(room):
 
 
 PINS = {
-    ("poe1-synthetic-3.30-v0.5-templar-g1", "routes-v10-parser"): "8c7a9f7a17dd01d2",
-    ("poe1-synthetic-3.30-v0.5-ranger-g1", "routes-v10-parser"): "e547db71cbe4ce23",
-    ("poe1-synthetic-3.30-v0.5-shadow-g1", "routes-v10-parser"): "cb9cfdb4d6477115",
+    ("poe1-synthetic-3.30-v0.6-templar-g1", "routes-v11-plan"): "6f2f25cf136dc01d",
+    ("poe1-synthetic-3.30-v0.6-ranger-g1", "routes-v11-plan"): "d55dfbe57176137f",
+    ("poe1-synthetic-3.30-v0.6-shadow-g1", "routes-v11-plan"): "9d2ea4260e02891a",
 }
 
 

@@ -199,8 +199,11 @@ class Environment:
         if self.edit_routes:
             self.tool_definitions = [tool for tool in self.tool_definitions
                                      if tool["function"]["name"] not in ("extend_build", "set_supports")]
-            fields["goals"]["description"] = "Replace ordinary targets. Use edit_build to add or remove."
-            plan["description"] = "Save routed targets. base_id preserves omitted fields; goal arrays replace."
+            fields["goals"]["description"] = "Replace targets. Ordinary and ascendancy IDs are sorted into their own lanes automatically. Use edit_build to add or remove."
+            fields["asc_goals"]["description"] = "Replace ascendancy targets; ordinary IDs here are routed to the ordinary lane."
+            plan["description"] = ("Save routed targets. base_id preserves omitted fields; goal arrays replace. "
+                "Unbuyable targets appear in rejected_targets and do not block an otherwise ready draft. "
+                "Only bought nodes belong to the allocated tree.")
             edit_nodes = {**ints("Paid node IDs, ordinary or ascendancy."), "maxItems":24}
             mastery_edits = {**fields["masteries"], "maxItems":24,
                              "description":"Update effects by site. Remove mastery sites with remove_nodes."}
@@ -317,6 +320,20 @@ class Environment:
         if self.stateful_routes:
             view["edit"] = self.draft_edits.get(key)
         return view
+
+    def plan_feedback(self, key):
+        """Only on direct draft/evaluation replies, not the repeated live state."""
+        draft = self.drafts[key]
+        feedback = {"rejected_targets":draft["rejected_targets"], "gem_issues":draft["gem_issues"]}
+        if draft["gem_issues"]:
+            if draft["plan"]["ascendancy"] is None:
+                next_step = (f"First use plan_build with base_id {key} and an ascendancy from observe_task. "
+                             "Then use its returned draft_id as the base_id in edit_build. ")
+            else:
+                next_step = f"Use edit_build with base_id {key}. "
+            feedback["gem_repair"] = (next_step + "Assign gems entries with the listed physical socket "
+                "numbers and exact support names from search_supports.")
+        return feedback
 
     def candidate_view(self, candidate):
         return {key:candidate[key] for key in ("candidate_id","draft_id","status","eligible_dps")}
@@ -458,9 +475,11 @@ class Environment:
                 f"PhysicalMaximumHitTaken must be at least {self.floors['PhysicalMaximumHitTaken']}. Meet all defense floors and 10-second resource check. "
                 f"{SAFETY_SECONDS}-second safety stop. No eligible build scores zero; ties keep first. "
                 f"Submission is optional. {REPLY_FORMAT} Use only provided tools. "
-                "observe_task shows the fixed scenario. plan_build connects targets; plan_exact_tree saves a connected tree. "
+                "observe_task shows the fixed scenario. plan_build sorts ordinary and ascendancy targets automatically; "
+                "unbuyable targets are listed in rejected_targets, not allocated. plan_exact_tree strictly validates a connected tree. "
                 "Omitted base_id starts at d0. edit_build adds/removes nodes and edits mastery effects and gems together. "
                 "A ticket is spent only when a ready, unmeasured build is measured. "
+                "Empty or invalid support sockets block readiness. Read gem_issues and use edit_build to fill the physical sockets. "
                 "A draft's attributes list the gems it cannot use yet. "
                 "Only native evaluation measures DPS and defense. get_draft and list_candidates reread saved facts.")
         if self.interface != "classic":
@@ -729,6 +748,8 @@ class Environment:
                 summary.update(base_id=parent, errors=errors, goal_feedback=self.goal_feedback(state["errors"]),
                                unchanged_from_base=state["action"] == self.drafts[parent]["action"])
                 if self.edit_routes:
+                    summary.update(self.plan_feedback(key))
+                if self.edit_routes:
                     summary.update({k:self.draft_edits[key][k] for k in ("gained_nodes","lost_nodes","disconnected_nodes")})
                 if normalized:
                     summary["normalized_supports"] = normalized
@@ -742,13 +763,17 @@ class Environment:
                 draft = self.drafts[key]
                 return {**self.draft_view(key), "errors":self.compact_edit_errors(draft["errors"]) if self.routes else draft["errors"],
                         "goals":draft["action"]["goals"],"asc_goals":draft["action"]["asc_goals"],
-                        "masteries":draft["action"]["masteries"]}
-            return {"draft_id":key,**self.drafts[key], **({"attributes":self.drafter.attributes(self.drafts[key])} if self.edit_routes else {})}
+                        "masteries":draft["action"]["masteries"],
+                        **(self.plan_feedback(key) if self.edit_routes else {})}
+            return {"draft_id":key,**self.drafts[key], **({"attributes":self.drafter.attributes(self.drafts[key]),
+                        **self.plan_feedback(key)} if self.edit_routes else {})}
         if name=="evaluate_build":
             key=args["draft_id"]
             if key not in self.drafts: raise ValueError(self.unknown_draft())
             state=self.drafts[key]
-            if not state["ready"]: return {"status":"invalid","candidate_id":None,"errors":state["errors"],"native_call":False}
+            if not state["ready"]:
+                return {"status":"invalid","candidate_id":None,"errors":state["errors"],"native_call":False,
+                        **(self.plan_feedback(key) if self.edit_routes else {})}
             fp=state["fingerprint"]
             if fp in self.cache:
                 cid=self.cache[fp]

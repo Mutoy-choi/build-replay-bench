@@ -249,7 +249,7 @@ class Connector:
     def body(self):
         result = {"model": self.args.model,
                   "messages": self.base + [item for group in self.history for item in group],
-                  "temperature": self.args.temperature, "seed": self.args.seed,
+                  "temperature": self.args.temperature, "seed": self.args.seed + self.turn,
                   "max_tokens": self.args.thinking_tokens + self.args.answer_tokens, "stream": False}
         if self.args.mode == "schema":
             result["response_format"] = {
@@ -264,7 +264,8 @@ class Connector:
         self.turn += 1
         started = monotonic()
         failures = []
-        row = {"event": "turn", "turn": self.turn, "mode": self.args.mode}
+        row = {"event": "turn", "turn": self.turn, "mode": self.args.mode,
+               "seed": self.args.seed + self.turn}
         try:
             body, count, dropped = self.fit(failures)
             # replaced_results counts newest results that the model could not see. It should stay 0.

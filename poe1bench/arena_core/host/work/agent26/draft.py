@@ -191,6 +191,17 @@ class Draft:
                 value = [i for i in value if type(i) is int]
             action[key] = value
         plan = self._empty_plan()
+        rejected_targets = []
+        # Preserve each lane's ordering for already-correct calls. Requests
+        # made in either lane can name a paid node from the other lane.
+        # before_jewels is a separate routing phase, not another lane.
+        if "exact_nodes" not in action:
+            goals, asc_goals = [], []
+            for node_id in action["goals"] + action["asc_goals"]:
+                node = self.graph.nodes.get(node_id)
+                (asc_goals if node and node.get("ascendancy") else goals).append(node_id)
+            action["goals"] = list(dict.fromkeys(goals))
+            action["asc_goals"] = list(dict.fromkeys(asc_goals))
         masteries = {}
         for m in action["masteries"]:
             if not (isinstance(m,dict) and set(m)=={"site","effect"} and
@@ -210,25 +221,41 @@ class Draft:
         else:
             routed = self.graph.build(asc,action["goals"],action["asc_goals"],masteries,action["before_jewels"])
             plan = {k:routed[k] for k in plan}
-            errors.extend(f"target_rejected:{i}:{why}" for i,why in routed["rejected"])
+            # An unreachable, unknown, wrong-branch or unaffordable target
+            # does not make the tree that was actually bought illegal.
+            # Keep these separate from blocking input and exact-tree errors.
+            rejected_targets = [{"id":i,"reason":why} for i,why in routed["rejected"]]
         if asc and plan["missing_jewels"]:
             errors.append(f"missing_required_jewel_sockets:{plan['missing_jewels']}")
         names = action["supports"]
         if len(names)!=len(self.slots):
             errors.append(f"support_count:{len(names)}_of_{len(self.slots)}")
-        for i,name in enumerate(names):
-            if not isinstance(name,str) or name not in self.selectable:
-                socket = self.slots[i]["index"] if i < len(self.slots) else "extra"
+        gem_issues = []
+        for i,slot in enumerate(self.slots):
+            socket = slot["index"]
+            name = names[i] if i < len(names) else ""
+            reason = None
+            if name == "":
+                reason = "empty"
+                errors.append(f"missing_support_at_socket:{socket}")
+            elif not isinstance(name,str) or name not in self.selectable:
+                reason = "unavailable"
                 errors.append(f"unavailable_support_at_socket:{socket}:{name}")
             elif name in names[:i]:
+                reason = "duplicate"
                 errors.append(f"duplicate_support:{name}")
-            elif i < len(self.slots) and "matching_socket_quality_bonus" not in self.task:
-                socket = self.slots[i]
-                if (color := socket.get("color")) not in (None, "W") and color != self.supports[name]["color"]:
-                    errors.append(f"support_color_at_socket:{socket['index']}:{socket['color']}")
+            elif "matching_socket_quality_bonus" not in self.task:
+                if (color := slot.get("color")) not in (None, "W") and color != self.supports[name]["color"]:
+                    reason = "wrong_color"
+                    errors.append(f"support_color_at_socket:{socket}:{color}")
+            if reason:
+                gem_issues.append({"socket":socket,"reason":reason})
+        if len(names) > len(self.slots):
+            errors.append("extra_supports_beyond_editable_sockets")
         ordinary_targets = set(action["before_jewels"] + action["goals"] + action["asc_goals"]) | masteries.keys()
         connector_nodes = [] if "exact_nodes" in action else sorted(set(plan["nodes"]) - ordinary_targets)
         return {"action":action,"plan":plan,"errors":errors,"ready":not errors,
+                "rejected_targets":rejected_targets,"gem_issues":gem_issues,
                 "fingerprint":state_hash(self.case,plan,names) if not errors else None,
                 "routing":{"mode":"exact" if "exact_nodes" in action else "shortest_paths",
                            "required_jewel_sockets":self.graph.jewels,"connector_nodes":connector_nodes}}

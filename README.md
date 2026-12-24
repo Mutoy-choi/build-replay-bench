@@ -14,7 +14,7 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.5`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v10-parser`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.6`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v11-plan`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
 Each task has 120 actions and 12 evaluation tickets. A ticket pays for an engine run. An evaluation request that measures nothing (an unready draft, an already measured build or a wrong ID) costs only an action. The 10800-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
@@ -126,6 +126,10 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Legal partial plans (task v0.6, `routes-v11-plan`)
+
+Routed goals can mix ordinary and ascendancy node IDs; the planner sorts both lanes while preserving the order of already-correct requests. An unbuyable target appears in `rejected_targets` with a reason. It is not allocated and does not prevent measurement of the remaining legal tree. Exact trees are still strictly validated. Every editable socket must contain a valid, distinct support; incomplete plans now report `gem_issues` by physical socket and explain how to repair them with `edit_build`. The local connector uses the configured seed plus the one-based turn number, including identical retries within a turn.
 
 ### Stricter reply reading (task v0.5, `routes-v10-parser`)
 

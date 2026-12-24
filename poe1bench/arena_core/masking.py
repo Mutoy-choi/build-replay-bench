@@ -283,7 +283,7 @@ class View:
             out["name"] = self._name("branch", value["name"])
         elif "socket" in value and "name" in value or "color" in value and "tags" in value:
             out["name"] = self._name("support", value["name"])
-        elif value.keys() >= {"id", "problem"}:
+        elif value.keys() >= {"id", "problem"} or key == "rejected_targets" and "id" in value:
             out["id"] = self._id(value["id"])
         return out
 

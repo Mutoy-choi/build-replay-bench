@@ -103,3 +103,78 @@ def test_single_edit_combines_tree_mastery_and_socket(room):
     assert delta["raw_dps"] == measured["raw_dps"]-original["raw_dps"]
     assert delta["defense"] == {k:v-original["defense"][k] for k,v in measured["defense"].items()
                                 if k in original["defense"]}
+
+def test_mixed_lanes_and_rejection_do_not_block_a_legal_plan(room):
+    call = room("ranger")
+    base = ranger_draft(call)
+    ordinary = next(e["id"] for e in call("list_next_passives", draft_id=base["draft_id"], ascendancy="ordinary")["entries"] if e["type"] == "Normal")
+    asc = next(e["id"] for e in call("list_next_passives", draft_id=base["draft_id"], ascendancy="Deadeye")["entries"] if e["type"] != "Mastery")
+    correct = call("plan_build", base_id=base["draft_id"], goals=[ordinary], asc_goals=[asc])
+    mixed = call("plan_build", base_id=base["draft_id"], goals=[asc, 1], asc_goals=[ordinary])
+    a = call("get_draft", draft_id=correct["draft_id"], compact=False)
+    b = call("get_draft", draft_id=mixed["draft_id"], compact=False)
+    assert correct["ready"] and mixed["ready"] and not mixed["errors"]
+    assert mixed["rejected_targets"] == [{"id":1,"reason":"unknown_or_wrong_tree"}]
+    assert a["plan"] == b["plan"] and a["fingerprint"] == b["fingerprint"]
+    assert b["action"]["goals"] == [1,ordinary] and b["action"]["asc_goals"] == [asc]
+    # A requested but unbuyable node does not enter the paid tree, fingerprint,
+    # or native scoring. Exact tree input must still reject that node.
+    assert 1 not in b["plan"]["nodes"]
+    measured = call("evaluate_build", draft_id=mixed["draft_id"])
+    assert measured["native_call"]
+    cached = call("evaluate_build", draft_id=correct["draft_id"])
+    assert cached["cached"] and not cached["native_call"]
+    exact = call("plan_exact_tree", base_id=base["draft_id"], exact_nodes=b["plan"]["nodes"] + [1])
+    assert not exact["ready"] and "unknown_exact_nodes:[1]" in exact["errors"]
+    invalid = call("evaluate_build", draft_id=exact["draft_id"])
+    assert invalid["status"] == "invalid" and not invalid["native_call"]
+
+
+def test_unbuyable_mastery_pre_jewel_and_wrong_branch_are_listed(room):
+    call = room("ranger")
+    base = ranger_draft(call)
+    task = call("observe_task")
+    branch = next(a["name"] for a in task["ascendancies"] if a["name"] != "Deadeye")
+    wrong = next(e["id"] for e in call("search_passives", ascendancy=branch, node_type="Notable")["entries"])
+    normal = next(e["id"] for e in call("list_next_passives", draft_id=base["draft_id"], ascendancy="ordinary")["entries"] if e["type"]=="Normal")
+    rejected = call("plan_build", base_id=base["draft_id"], goals=[wrong],
+                    before_jewels=[1], masteries=[{"site":normal,"effect":1}])
+    assert rejected["ready"]
+    assert {(row["id"],row["reason"]) for row in rejected["rejected_targets"]} == {
+        (1,"invalid_pre_jewel_goal"), (wrong,"unknown_or_wrong_tree"), (normal,"not_mastery_site")}
+
+
+def test_invalid_gems_show_physical_slots_and_repair(room):
+    call = room("ranger")
+    base = call("plan_build", ascendancy="Deadeye", supports=["Mana Leech", "Mana Leech", "Nope"])
+    sockets = call("observe_task")["main_group_slots"]
+    editable = [slot["index"] for slot in sockets if slot["fixed"] is None]
+    assert not base["ready"]
+    blank = call("get_draft", draft_id="d0")
+    assert "plan_build with base_id d0" in blank["gem_repair"]
+    assert "returned draft_id as the base_id in edit_build" in blank["gem_repair"]
+    assert base["gem_issues"] == [
+        {"socket":editable[1],"reason":"duplicate"},
+        {"socket":editable[2],"reason":"unavailable"},
+        *({"socket":socket,"reason":"empty"} for socket in editable[3:])]
+    assert "edit_build" in base["gem_repair"] and base["draft_id"] in base["gem_repair"]
+    invalid = call.reply("evaluate_build", {"draft_id":base["draft_id"]})
+    assert invalid["result"]["gem_issues"] == base["gem_issues"]
+    assert invalid["budget"]["evaluations_used"] == 0
+    detail = call("get_draft", draft_id=base["draft_id"])
+    assert detail["gem_issues"] == base["gem_issues"]
+    fixed = call("edit_build", base_id=base["draft_id"], gems=[
+        {"socket":socket,"name":name} for socket,name in zip(
+            editable[1:],["Chance to Poison","Withering Touch","Overcharge","Added Chaos Damage"])])
+    assert fixed["ready"] and not fixed["gem_issues"] and "gem_repair" not in fixed
+
+
+def test_rejected_target_anonymous_id_is_not_leaked(room):
+    from poe1bench.arena_core.masking import View
+    call = room("ranger")
+    view = View(call.catalog(), 5)
+    view.opening(call.reply.__self__.hello())
+    base = ranger_draft(call)
+    action = view.action({"name":"plan_build","arguments":{"base_id":base["draft_id"],"goals":[7]}})
+    result = view.reply(call.reply(action["name"],action["arguments"]))["result"]
+    assert result["ready"] and result["rejected_targets"] == [{"id":7,"reason":"unknown_or_wrong_tree"}]
