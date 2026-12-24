@@ -40,7 +40,7 @@ def test_dropping_targets_undoes_adding_them(room, track):
 def test_bundled_keystone_retry_uses_latest_public_target(verdict):
     from poe1bench import search_participant as search
 
-    opening = {"interface": "routes-v5-remove", "draft_id": "d0",
+    opening = {"interface": "routes-v6-reply", "draft_id": "d0",
                "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
     policy = search.Policy(opening, variant="keystone-retry")
     # IDs are synthetic. Search results are public evidence of node type.
@@ -70,7 +70,7 @@ def test_bundled_keystone_retry_uses_latest_public_target(verdict):
 
 def test_keystone_retry_does_not_remove_on_pass():
     from poe1bench import search_participant as search
-    opening = {"interface": "routes-v5-remove", "draft_id": "d0",
+    opening = {"interface": "routes-v6-reply", "draft_id": "d0",
                "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
     policy = search.Policy(opening, variant="keystone-retry")
     policy.keystone_targets = {42}

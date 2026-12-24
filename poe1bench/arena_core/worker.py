@@ -137,24 +137,28 @@ def game(stage, room, track, version, assets, interface="classic", *, objective=
     return host.Environment(track, room, g1=True, g2=True, routes=True, interface=interface, objective=objective)
 
 
+def _unique(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("Duplicate JSON key")
+    return result
+
+
+def _finite(value):
+    number = float(value)
+    if not isfinite(number):
+        raise ValueError("Nonfinite JSON number")
+    return number
+
+
+_JSON = json.JSONDecoder(object_pairs_hook=_unique, parse_constant=_finite, parse_float=_finite)
+
+
 def decode_action_with_failure(line):
     """Decode the existing action envelope with a fixed, nonidentifying failure code."""
     malformed = {"name": "<malformed>", "arguments": {}}
-
-    def unique(items):
-        result = dict(items)
-        if len(result) != len(items):
-            raise ValueError("Duplicate JSON key")
-        return result
-
-    def finite(value):
-        number = float(value)
-        if not isfinite(number):
-            raise ValueError("Nonfinite JSON number")
-        return number
-
     try:
-        action = json.loads(line, object_pairs_hook=unique, parse_constant=finite, parse_float=finite)
+        action = json.loads(line, object_pairs_hook=_unique, parse_constant=_finite, parse_float=_finite)
     except (ValueError, TypeError, RecursionError):
         return malformed, "json_decode_failed"
     if not isinstance(action, dict):
@@ -175,6 +179,66 @@ def decode_action_with_failure(line):
 
 def decode_action(line):
     return decode_action_with_failure(line)[0]
+
+
+def _single_call(text):
+    """The one call in a reply. Raises ValueError with a failure code when there is none or more than one."""
+    text, found, at = text.rpartition("</think>")[2], [], 0
+    while (at := text.find("{", at)) >= 0:
+        try:
+            value, at = _JSON.raw_decode(text, at)
+        except (ValueError, RecursionError):
+            raise ValueError("json_decode_failed") from None
+        found.append(value)
+    if not found:
+        raise ValueError("json_decode_failed")
+    call = found[0]
+    if isinstance(call.get("tool_calls"), list) and len(call) == 1:
+        found = call["tool_calls"]
+        call = found[0] if found else {}
+    if len(found) != 1:
+        raise ValueError("several_actions")
+    call = {key: value for key, value in call.items() if key not in ("type", "id", "index")}
+    if isinstance(call.get("function"), dict) and len(call) == 1:
+        call = call["function"]
+    name = next((call.pop(key) for key in ("name", "tool", "tool_name", "function") if key in call), None)
+    if not isinstance(name, str):
+        raise ValueError("action_name_missing")
+    arguments = next((call.pop(key) for key in ("arguments", "parameters", "args", "input") if key in call), None)
+    if call:
+        raise ValueError("action_fields_unexpected")
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments, object_pairs_hook=_unique, parse_constant=_finite, parse_float=_finite)
+        except (ValueError, RecursionError):
+            raise ValueError("arguments_not_object") from None
+    if arguments is not None and not isinstance(arguments, dict):
+        raise ValueError("arguments_not_object")
+    return {"name": name, "arguments": arguments or {}}
+
+
+def read_reply(text):
+    """Read a participant's reply. Returns the action and "exact", "repaired" or "refused".
+
+    Chat templates and model APIs wrap a call in fences, prose or their own envelope. A reply that holds
+    exactly one call has one meaning, so it is unwrapped. Tool fields and values are never guessed.
+    A connector may send the model's raw text, line breaks included, as one JSON string.
+    """
+    if text.startswith('"'):
+        try:
+            text = json.loads(text).strip()
+        except ValueError:
+            pass
+    action, failure = decode_action_with_failure(text)
+    if failure is None and isinstance(action["arguments"], dict):
+        return action, "exact"
+    try:
+        action = _single_call(text)
+        json.dumps(action, ensure_ascii=False).encode("utf-8")
+        return action, "repaired"
+    except (ValueError, AttributeError) as exc:
+        code = str(exc) if type(exc) is ValueError else "json_decode_failed"
+        return {"name": "<malformed>", "arguments": {"problem": code}}, "refused"
 
 
 def serve(env, limit, *, managed_transport=False):

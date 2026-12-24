@@ -21,6 +21,15 @@ ACTION_LIMIT=120
 PROMPT="""Design an endgame build from an empty passive tree for the assigned class, fixed main skill, equipment, jewels and level. Choose the ascendancy, passive tree, mastery effects and all unlocked supports yourself. The goal is the highest single-target main-skill hit DPS you can submit while meeting every defense minimum and the 10-second resource check. Use only the provided tools. You choose what to look up, what to try next, whether to branch, and which measured candidate to submit. You have 12 evaluation tickets and 120 total tool calls including submission. Read and draft calls cost no evaluation tickets. Any evaluate request, including an invalid or duplicate request, costs a ticket while one remains. A pass is required for positive score. Finish with submit_build for a measured candidate. The game schema, not the model's own estimate, determines DPS."""
 def read(path): return json.loads(path.read_bytes())
 def write(path,data): path.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+REPLY_FORMAT = ('Answer with exactly one JSON object and nothing else, for example '
+                '{"name": "observe_task", "arguments": {}}. A tool\'s own fields go inside "arguments".')
+REPLY_PROBLEMS = {
+    "json_decode_failed": "it holds no complete JSON object",
+    "several_actions": "it holds more than one JSON object",
+    "action_name_missing": "it names no tool",
+    "action_fields_unexpected": 'it has fields outside "arguments"',
+    "arguments_not_object": '"arguments" is not a JSON object',
+}
 def obj(props,required=()):
     return {"type":"object","properties":props,"required":list(required),"additionalProperties":False}
 def text_field(description): return {"type":"string","description":description}
@@ -384,7 +393,7 @@ class Environment:
                 f"PhysicalMaximumHitTaken must be at least {self.floors['PhysicalMaximumHitTaken']}. "
                 "If no build qualifies, your score is zero. Ties keep the first measurement. Submission is optional. "
                 "submit_build ends the session and records a separate G1 diagnostic. "
-                "Use only the provided tools. You choose the actions and when to evaluate. "
+                f"Use only the provided tools. {REPLY_FORMAT} You choose the actions and when to evaluate. "
                 "You have 120 total calls including any submission and 12 evaluation tickets. "
                 "Every evaluation request, including an invalid or duplicate one, spends a ticket while one remains. "
                 "Reads and edits spend no tickets. Readiness checks edits. Only native evaluation establishes eligibility "
@@ -415,7 +424,11 @@ class Environment:
             return {"name":name,"ok":False,"result":{"error":"episode_closed"},"budget":self.budget(),"done":True}
         self.actions+=1; ok=True
         try:
-            if not isinstance(name,str) or name not in self.validators: raise ValueError("unknown tool")
+            if name == "<malformed>":
+                reason = REPLY_PROBLEMS.get(args.get("problem") if isinstance(args,dict) else None, "it could not be read")
+                raise ValueError(f"The reply was not used: {reason}. {REPLY_FORMAT}")
+            if not isinstance(name,str) or name not in self.validators:
+                raise ValueError("unknown tool: use one of " + ", ".join(self.validators))
             if name=="evaluate_build":
                 if self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
                 self.used+=1

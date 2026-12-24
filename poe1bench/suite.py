@@ -40,17 +40,19 @@ def _play(host, command, policy_sha256=None, *, name_seed=None, record=None):
     opening = host.read_opening()
     view = masking.View(host.names, name_seed)
     transcript = []
-    end = _exchange(host, view, view.opening(opening), command, policy_sha256, transcript)
+    replies = {"exact": 0, "repaired": 0, "refused": 0}
+    end = _exchange(host, view, view.opening(opening), command, policy_sha256, transcript, replies)
     text = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in transcript).encode()
     if record is not None:
         record.mkdir(parents=True, exist_ok=True)
         (record / "participant-view.jsonl").write_bytes(text)
         assets.write(record / "name-map.json", view.mapping())
-    return {**end, "view": {"names": "anonymous" if view.anonymous else "original", "name_seed": name_seed,
-                            "transcript_sha256": sha256(text).hexdigest()}}
+    shown = {"names": "anonymous" if view.anonymous else "original", "name_seed": name_seed,
+             "transcript_sha256": sha256(text).hexdigest()}
+    return {**end, "replies": replies, "view": shown}
 
 
-def _exchange(host, view, event, command, policy_sha256, transcript):
+def _exchange(host, view, event, command, policy_sha256, transcript, replies):
     """Start a fresh trusted child. Only public JSONL crosses its pipes."""
     keep = {"SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR"}
     env = {key: value for key, value in os.environ.items() if key.upper() in keep}
@@ -70,8 +72,10 @@ def _exchange(host, view, event, command, policy_sha256, transcript):
                 fault = "unexpected_eof" if evidence.get("participant_finished") else evidence["fault"]["kind"]
                 return {"stop": "wall_limit" if fault == "policy_timeout" else "provider_fault",
                         "applied_actions": applied, "agent_fault": fault}
-            action = worker.decode_action(response["message"]["content"])
-            transcript.append({"from_agent": action})
+            text = response["message"]["content"]
+            action, reading = worker.read_reply(text)
+            replies[reading] += 1
+            transcript.append({"from_agent": action, **({} if reading == "exact" else {reading: text[:4000]})})
             action = view.action(action)
             raw = host.dispatch(json.dumps(action, allow_nan=False).encode() + b"\n")
             event = json.loads(raw) if raw.endswith(b"\n") else host.recover_reply(action, applied)
@@ -184,6 +188,7 @@ def _run(args, row, command):
                                      host, command, row["baseline_sha256"], name_seed=row["name_seed"], record=root))
             row["play_seconds"] = monotonic() - started
         row.update(seal_sha256=assets.digest(seal), runtime_sha256=assets.read(seal)["engine"]["lua_sha256"])
+        row.update({"replies_" + key: count for key, count in (end.get("replies") or {}).items()})
         used = assets.read(room / "summary.json")["budget"]
         row.update(actions=used["actions_used"], evaluations=used["evaluations_used"],
                    native_evaluations=used["native_evaluations"])

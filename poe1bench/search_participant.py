@@ -163,8 +163,8 @@ def targets(pages, field, cap, limit=6, forbidden=()):
 
 class Policy:
     def __init__(self, opening, clock=monotonic, *, variant="baseline"):
-        if opening.get("interface") != "routes-v5-remove" or opening.get("draft_id") != "d0":
-            raise ValueError("Expected an empty routes-v5-remove room")
+        if opening.get("interface") != "routes-v6-reply" or opening.get("draft_id") != "d0":
+            raise ValueError("Expected an empty routes-v6-reply room")
         if variant not in POLICIES:
             raise ValueError("Unknown search policy variant")
         self.variant = variant
