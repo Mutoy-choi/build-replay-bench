@@ -82,6 +82,7 @@ class PublicTools:
         self.g1 = False
         self.g2 = False
         self.routes = False
+        self.attribute_facts = False
         if case not in MECHANICS or not task.get("defense_floors"):
             raise ValueError("Provide an arena and its explicit public defense_floors.")
         self.task = task
@@ -185,6 +186,9 @@ class PublicTools:
                 slot["index"] for slot in self.task["slots"]
                 if slot["fixed"] is None and slot["color"] in ("W", s["color"])
             ] if result["selectable"] else []
+        if self.attribute_facts:
+            result["attribute_requirements_by_base_level"] = deepcopy(
+                s["attribute_requirements_by_base_level"])
         if self.routes:
             levels = self.effects.get(name,{}).get("levels",{})
             legal_levels = {min(slot["level"],s["max_level"]) for slot in self.task["slots"]

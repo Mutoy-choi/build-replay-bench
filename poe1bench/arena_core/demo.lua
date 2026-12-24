@@ -31,6 +31,24 @@ else
 end
 local armour = assert(build.itemsTab.items[build.itemsTab.slots["Body Armour"].selItemId]).raw
 local colours = {"R", "G", "B"}
+-- Capture only the locked fixture's attribute values and requirements. The
+-- tree is unallocated and the editable physical gem slots are empty here.
+local native = build.calcsTab.mainOutput
+local base_attributes, fixed_requirements = {}, {}
+for _, attr in ipairs({"Str", "Dex", "Int"}) do
+    base_attributes[attr] = assert(native[attr])
+    fixed_requirements[attr] = native["Req" .. attr] or 0
+end
+
+local function base_level_requirements(gem, effect, level)
+    local level_requirement = effect.levels[level].levelRequirement or 1
+    return {
+        Str=calcLib.getGemStatRequirement(level_requirement, effect.support, gem.reqStr),
+        Dex=calcLib.getGemStatRequirement(level_requirement, effect.support, gem.reqDex),
+        Int=calcLib.getGemStatRequirement(level_requirement, effect.support, gem.reqInt),
+    }
+end
+
 local supports, effects = {}, {}
 for id, gem in pairs(build.data.gems) do
     local effect = gem.grantedEffect
@@ -51,6 +69,7 @@ for id, gem in pairs(build.data.gems) do
             tags=gem.tagString, color=colours[effect.color] or "W", max_level=gem.naturalMaxLevel,
             compatible=not not calcLib.canGrantedEffectSupportActiveSkill(effect, main),
             stat_names=effect.stats or {}, active_effects=granted_actives,
+            attribute_requirements_by_base_level={["1"]=base_level_requirements(gem, effect, 1)},
         }
         local stats = {}
         for i, key in ipairs(effect.stats or {}) do
@@ -76,5 +95,6 @@ for i, stat in ipairs(granted.stats or {}) do
     facts.stats[#facts.stats + 1] = {stat, active.grantedEffectLevel[i] or first[i] or true}
 end
 local output = assert(io.open(PROBE_OUTPUT_DIR .. "/catalogue.json", "wb"))
-output:write(assert(json.encode({armour=armour, gear=gear, supports=supports, effects=effects, main_skill=facts})))
+output:write(assert(json.encode({armour=armour, gear=gear, supports=supports, effects=effects, main_skill=facts,
+    base_attributes=base_attributes, fixed_attribute_requirements=fixed_requirements})))
 output:close()

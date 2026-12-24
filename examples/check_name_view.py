@@ -71,14 +71,12 @@ with TemporaryDirectory(prefix="poe-names-") as folder:
         own = allocated(draft)
         entries = [e for e in pages("list_next_passives", draft_id=draft, max_points=3) if e["type"] != "Mastery"]
         for entry in rng.sample(entries, min(25, len(entries))):
-            field = "asc_goals" if entry["ascendancy"] else "goals"
-            bought = allocated(call("extend_build", base_id=draft, **{field: [entry["id"]]})["draft_id"]) - own
+            bought = allocated(call("edit_build", base_id=draft, add_nodes=[entry["id"]])["draft_id"]) - own
             routes += 1
             if bought != {step["id"] for step in entry["path"]} | {entry["id"]} or len(bought) != entry["additional_paid_points"]:
                 problems.append(f"route to {entry['id']} differs from the planner")
         chosen = [e for e in rng.sample(entries, min(3, len(entries)))]
-        draft = call("extend_build", base_id=draft, goals=[e["id"] for e in chosen if not e["ascendancy"]],
-                     asc_goals=[e["id"] for e in chosen if e["ascendancy"]])["draft_id"]
+        draft = call("edit_build", base_id=draft, add_nodes=[e["id"] for e in chosen])["draft_id"]
 
     # Names and IDs recalled from memory must not work.
     unique = {n[2]: n[0] for n in catalog["nodes"] if n[1] in ("Notable", "Keystone")}

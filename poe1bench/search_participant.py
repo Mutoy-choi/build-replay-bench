@@ -163,8 +163,9 @@ def targets(pages, field, cap, limit=6, forbidden=()):
 
 class Policy:
     def __init__(self, opening, clock=monotonic, *, variant="baseline"):
-        if opening.get("interface") != "routes-v7-actions" or opening.get("draft_id") != "d0":
-            raise ValueError("Expected an empty routes-v7-actions room")
+        self.interface = opening.get("interface")
+        if self.interface not in ("routes-v7-actions", "routes-v8-edit") or opening.get("draft_id") != "d0":
+            raise ValueError("Expected an empty routes-v7-actions or routes-v8-edit room")
         if variant not in POLICIES:
             raise ValueError("Unknown search policy variant")
         self.variant = variant
@@ -236,6 +237,26 @@ class Policy:
 
         return fill(sorted(offers, key=lambda socket: (len(offers[socket]), socket)), set())
 
+    def edit(self, *, base_id, add_nodes=None, remove_nodes=None, gems=None):
+        """Use the room's edit interface without changing proposal ordering or budgets."""
+        if self.interface == "routes-v7-actions":
+            if gems is not None:
+                return tool("set_supports", base_id=base_id, gems=gems)
+            fields = {}
+            if add_nodes is not None:
+                fields["goals"] = add_nodes
+            if remove_nodes is not None:
+                fields["remove_goals"] = remove_nodes
+            return tool("extend_build", base_id=base_id, **fields)
+        fields = {}
+        if add_nodes is not None:
+            fields["add_nodes"] = add_nodes
+        if remove_nodes is not None:
+            fields["remove_nodes"] = remove_nodes
+        if gems is not None:
+            fields["gems"] = gems
+        return tool("edit_build", base_id=base_id, **fields)
+
     def fill_tree(self, draft, themes, *, rounds=6, forbidden=()):
         # Refresh routing costs against the saved draft. Leave points for repairs.
         groups = [themes[i:i + 6] for i in range(0, len(themes), 6)]
@@ -251,7 +272,7 @@ class Policy:
             goals = targets(pages, "goals", min(23, remaining - 12), limit=8, forbidden=forbidden)
             if not goals:
                 break
-            update = yield tool("extend_build", base_id=draft["draft_id"], goals=goals)
+            update = yield self.edit(base_id=draft["draft_id"], add_nodes=goals)
             if not update.get("ready") or update["points_used"] == draft["points_used"]:
                 break
             draft = update
@@ -278,7 +299,7 @@ class Policy:
                 if goal not in self.keystone_targets or key in attempted:
                     continue
                 attempted.add(key)
-                edit = yield tool("extend_build", base_id=parent, remove_goals=[goal])
+                edit = yield self.edit(base_id=parent, remove_nodes=[goal])
                 if edit.get("ready") and not edit.get("matched_candidate_id"):
                     return edit
         values = fractions(candidate)
@@ -297,7 +318,7 @@ class Policy:
                                max_added_points=min(max(remaining, 6), 12))
             fresh = targets(pages.get("pages", ()), "goals", min(remaining, 16) or 4, limit=4)
             if fresh and remaining:
-                edit = yield tool("extend_build", base_id=parent, goals=fresh)
+                edit = yield self.edit(base_id=parent, add_nodes=fresh)
             elif fresh:
                 edit = yield tool("plan_build", base_id=parent, goals=[*goals[:-2], *fresh][:24])
             else:
@@ -314,7 +335,7 @@ class Policy:
             if key in attempted:
                 continue
             attempted.add(key)
-            return (yield tool("set_supports", base_id=parent, gems=[{"socket": socket, "name": name}]))
+            return (yield self.edit(base_id=parent, gems=[{"socket": socket, "name": name}]))
         return None
 
     @staticmethod
@@ -511,7 +532,7 @@ class FeedbackSearch(SeededLegalSearch):
             goals = targets(pages * 6, "goals", remaining, forbidden=skipped)
             if goals:
                 attempted.update((parent, "node", node) for node in goals)
-                edit = yield tool("extend_build", base_id=draft["draft_id"], goals=goals)
+                edit = yield self.edit(base_id=draft["draft_id"], add_nodes=goals)
                 if edit.get("ready") and not edit.get("matched_candidate_id"):
                     return edit
 

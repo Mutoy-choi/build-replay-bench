@@ -2,8 +2,9 @@
 import hashlib
 import importlib
 import json
-from math import isfinite
+from math import floor, isfinite
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -61,6 +62,55 @@ class Draft:
         if case == "ranger":
             fixed.add("Faster Attacks")
         self.selectable = {n for n,v in supports.items() if v["compatible"] and n not in fixed}
+
+    def attributes(self, state):
+        """Static attribute preview for the pinned, fixed-gear synthetic tasks.
+
+        The unallocated fixture supplies base and fixed gem/item requirements.
+        Paid tree and chosen mastery text provide unconditional flat and increased
+        attributes (including the one per-allocated-mastery modifier). No candidate
+        calculation, defensive statistic, or damage estimate is performed.
+        """
+        keys = ("Str", "Dex", "Int")
+        flat = dict(self.task["base_attributes"])
+        increased = dict.fromkeys(keys, 0)
+        required = dict(self.task["fixed_attribute_requirements"])
+        plan = state["plan"]
+        nodes = self.graph.nodes
+        selected = {int(site): effect for site, effect in plan["masteries"].items()
+                    if int(site) in plan["nodes"] and any(
+                        option["id"] == effect for option in nodes[int(site)].get("mastery_options", ()))}
+        stats = []
+        for node_id in plan["nodes"]:
+            node = nodes[node_id]
+            stats.extend(node.get("stats", ()))
+            for option in node.get("mastery_options", ()):
+                if selected.get(node_id) == option["id"]:
+                    stats.extend(option["stats"])
+        for line in stats:
+            bonus = re.fullmatch(r"([+-]\d+) to (.+?)( per Allocated Mastery Passive Skill)?", line)
+            percent = re.fullmatch(r"(\d+)% increased (?:all )?(.+)", line)
+            if bonus:
+                amount = int(bonus[1]) * (len(selected) if bonus[3] else 1)
+                targets, increments = bonus[2], flat
+            elif percent:
+                amount, targets, increments = int(percent[1]), percent[2], increased
+            else:
+                continue
+            targets = targets.removeprefix("all ")
+            names = targets.replace(" and ", ", ").split(", ")
+            attrs = {"Strength": "Str", "Dexterity": "Dex", "Intelligence": "Int"}
+            for key in keys if targets == "Attributes" else [attrs[n] for n in names if n in attrs]:
+                increments[key] += amount
+        for slot, name in zip(self.slots, state["action"]["supports"]):
+            if not isinstance(name, str) or name not in self.supports:
+                continue
+            support = self.supports[name]
+            level = min(slot["level"], support["max_level"])
+            for key, amount in support["attribute_requirements_by_base_level"][str(level)].items():
+                required[key] = max(required[key], amount)
+        return {key: {"value": max(0, floor(flat[key] * (1 + increased[key] / 100) + 0.5)),
+                      "required": required[key]} for key in keys}
 
     def blank(self):
         return self.plan({})

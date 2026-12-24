@@ -33,9 +33,9 @@ FIXTURE_ITEMS = (
 )
 SIMULATOR = (("Native PoB", "The native simulator"), ("PoB's", "the simulator's"), ("PoB", "the simulator"))
 ID_LISTS = {"goals", "asc_goals", "remove_goals", "remove_asc_goals", "before_jewels", "exact_nodes", "nodes",
-            "connector_nodes", "required_jewel_socket_ids", "required_jewel_sockets", "missing_jewels"}
+            "connector_nodes", "add_nodes", "remove_nodes", "gained_nodes", "lost_nodes", "disconnected_nodes", "required_jewel_socket_ids", "required_jewel_sockets", "missing_jewels"}
 _ERROR_IDS = re.compile(r"^(unknown_exact_nodes|wrong_branch_or_free_start|unconnected_exact_nodes|mastery_site_mismatch"
-                        r"|repeated_mastery_site|target_rejected|missing_required_jewel_sockets)(?=:)")
+                        r"|repeated_mastery_site|target_rejected|missing_required_jewel_sockets|unknown_edit_nodes|not_allocated_edit_nodes|invalid_edit_node)(?=:)")
 NOTICE = (" Unique passives, gems, items, classes and skills carry arbitrary session symbols instead of names. "
           "Effect text and numbers are complete. Text search covers effects, not symbols. "
           "Use inspect_entry with an ID or symbol you have seen.")

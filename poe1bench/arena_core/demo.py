@@ -123,6 +123,8 @@ def build(stage, pob, track="templar"):
         "class": character, "skill": skill, "level": 92, "points": points, "gear": gear,
         "fixed_jewels": {}, "active_auxiliary": [], "slots": slots, "floors": FLOORS,
         "main_skill_facts": catalog["main_skill"],
+        "base_attributes": catalog["base_attributes"],
+        "fixed_attribute_requirements": catalog["fixed_attribute_requirements"],
     })
     write(public / "graph.json", graph)
     write(public / "supports.json", catalog["supports"])

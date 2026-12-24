@@ -21,11 +21,12 @@ def test_listed_routes_are_what_the_planner_buys(room, track):
         assert not before & {entry["id"] for entry in page["entries"]}
         routes = [entry for entry in page["entries"] if entry["type"] != "Mastery"]
         for entry in rng.sample(routes, 4):
-            field = "asc_goals" if entry["ascendancy"] else "goals"
-            after = call("extend_build", base_id=draft, **{field: [entry["id"]]})
+            after = call("edit_build", base_id=draft, add_nodes=[entry["id"]])
             bought = owned(after["draft_id"]) - before
             assert bought == {step["id"] for step in entry["path"]} | {entry["id"]}
             assert len(bought) == entry["additional_paid_points"]
+            assert set(after["gained_nodes"]) == bought
+            assert after["lost_nodes"] == after["disconnected_nodes"] == []
         draft = after["draft_id"]
 
 

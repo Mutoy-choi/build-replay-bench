@@ -1,6 +1,5 @@
 """Neutral shortest-path tools over the native, equipment-derived PoB node graph."""
 from collections import deque
-import re
 
 
 def integer(value):
@@ -8,13 +7,6 @@ def integer(value):
         return int(value)
     except (ValueError, TypeError):
         return None
-
-
-def tokens(text):
-    words = re.findall(r"[a-z]+", text.casefold())
-    stop = {"the","of","to","and","with","for","from","a","an"}
-    return {re.sub(r"^(suppress|resist|reserv|projectil|crit)(?:.*)$", r"\1", w).rstrip("s")
-            for w in words if w not in stop}
 
 
 class Graph:
@@ -25,10 +17,6 @@ class Graph:
         self.budget, self.asc_budget = public_task_dict["points"]
         self.jewels = sorted(map(int, public_task_dict["fixed_jewels"]))
         self.edges = {i:sorted(j for j in n["neighbors"] if j in self.nodes) for i,n in self.nodes.items()}
-        self.index = {}
-        for i,n in self.nodes.items():
-            lines = n["stats"] + [line for o in n.get("mastery_options",[]) for line in o["stats"]]
-            self.index[i] = tokens(n["name"] + " " + " ".join(lines))
         self.base, self.missing = self._mandatory()
 
     def _reach(self, picked, asc):
@@ -157,35 +145,6 @@ class Graph:
             _, asc_dist = self._reach(picked, asc)
             dist.update(asc_dist)
         return dist
-
-    def search(self, terms, existing_plan=None):
-        picked=self._ordinary(existing_plan)
-        _,dist=self._reach(picked,None)
-        if isinstance(terms,str):
-            terms=[terms]
-        result={}
-        for term in terms:
-            query=tokens(str(term))
-            matches=[i for i in dist if i not in picked and query and query<=self.index[i]]
-            matches.sort(key=lambda i:(self.nodes[i]["name"].casefold()!=str(term).casefold(),
-                                       dist[i],self.nodes[i]["type"]=="Normal",i))
-            cards=[]
-            seen=set()
-            for i in matches:
-                n=self.nodes[i]
-                # Put the actual matching modifier first. Keep its conditions intact.
-                lines=sorted(n["stats"],key=lambda s:not query<=tokens(s))
-                line="; ".join(lines)
-                if n["type"]=="Mastery":
-                    options=sorted(n["mastery_options"],key=lambda o:not query<=tokens(" ".join(o["stats"])))
-                    line="Choose one effect: "+" / ".join(str(o["id"])+" "+"; ".join(o["stats"]) for o in options)
-                key=(n["name"],line)
-                if key in seen: continue
-                seen.add(key)
-                cards.append([i,n["name"],dist[i],line[:210]])
-                if len(cards)==12: break
-            result[str(term)]=cards
-        return result
 
     def mastery_options(self, plan=None):
         picked=self._ordinary(plan)

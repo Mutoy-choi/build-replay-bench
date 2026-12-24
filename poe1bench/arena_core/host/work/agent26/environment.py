@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from jsonschema import Draft7Validator
-from poe1bench.arena_core.assets import CATALOG_ROUTES, SAFETY_SECONDS, STATEFUL_ROUTES
+from poe1bench.arena_core.assets import CATALOG_ROUTES, LEGACY_CATALOG_ROUTES, SAFETY_SECONDS, STATEFUL_ROUTES
 from poe1bench.arena_core.public_request import IntegerToolValidator
 from draft import Draft
 from public_tools import PublicTools, canonical_support_name, schemas as public_schemas
@@ -62,7 +62,8 @@ class Environment:
         self.interface=interface
         self.routes_v2=interface in ("routes-v2", *STATEFUL_ROUTES)
         self.stateful_routes=interface in STATEFUL_ROUTES
-        self.catalog_routes=interface==CATALOG_ROUTES
+        self.edit_routes=interface==CATALOG_ROUTES
+        self.catalog_routes=interface in (CATALOG_ROUTES, LEGACY_CATALOG_ROUTES)
         self.case=case; self.folder=Path(folder); self.folder.mkdir(parents=True,exist_ok=True)
         if any(self.folder.iterdir()): raise ValueError("A fresh session directory is required")
         pub=ROOT/"outputs/poe1-raw-defense"/case/"public"
@@ -75,6 +76,7 @@ class Environment:
         self.draft_edits = {}
         self.tool_definitions=toolspec()
         self.editable_sockets=[slot["index"] for slot in task["slots"] if slot["fixed"] is None]
+        self.public.attribute_facts = self.edit_routes
         self.public.g1=g1
         self.public.g2=g2
         self.public.routes=routes
@@ -175,6 +177,23 @@ class Environment:
                                                            "minItems":1,"maxItems":len(self.editable_sockets)}},
                        ["base_id","gems"])),
             ]
+        if self.edit_routes:
+            self.tool_definitions = [tool for tool in self.tool_definitions
+                                     if tool["function"]["name"] not in ("extend_build", "set_supports")]
+            fields["goals"]["description"] = "Replace ordinary targets. Use edit_build to add or remove."
+            plan["description"] = "Save routed targets. base_id preserves omitted fields; goal arrays replace."
+            edit_nodes = {**ints("Paid node IDs, ordinary or ascendancy."), "maxItems":24}
+            mastery_edits = {**fields["masteries"], "maxItems":24,
+                             "description":"Update effects by site. Remove mastery sites with remove_nodes."}
+            self.tool_definitions += [fn(
+                "edit_build", "Edit a saved routed or exact draft. Add/remove nodes, update masteries, and assign gems by socket. "
+                "Routed targets reconnect; removing a routed connector switches to exact mode. In exact mode unreachable nodes are dropped.",
+                obj({"base_id":fields["base_id"],"add_nodes":edit_nodes,"remove_nodes":edit_nodes,
+                     "masteries":mastery_edits,"gems":{"type":"array","items":gem,"maxItems":len(self.editable_sockets)}},
+                    ["base_id"]))]
+            functions["evaluate_build"]["description"] = (
+                "Ready draft: spend a ticket and return measured DPS, defense and legality; cached results also cost a ticket. "
+                "Known unready draft costs only an action. If its base was measured, report differences.")
         if self.stateful_routes:
             fields["base_id"] = text_field(
                 "Use current or earlier draft ID to edit it. Omitting base_id starts a separate draft from d0.")
@@ -184,7 +203,7 @@ class Environment:
                 "List measured candidates or reread one candidate's public eligibility evidence. "
                 "This does not use an evaluation ticket.")
             listing["parameters"]["properties"]["candidate_id"] = text_field("A previously measured candidate ID.")
-        if self.catalog_routes:
+        if self.catalog_routes and not self.edit_routes:
             support_tool = next(tool["function"] for tool in self.tool_definitions
                                 if tool["function"]["name"] == "set_supports")
             support_tool["description"] += " Unique inventory names with the Support suffix are accepted."
@@ -198,7 +217,7 @@ class Environment:
             fn("search_supports", "Look up support names, tags and gem effects using short query phrases. "
                "Use next_offset for a new page.", obj(support_fields)),
             fn("list_next_passives", "List the unallocated passives a saved draft can reach next, nearest first, with the "
-               "points each costs and the connecting nodes that plan_build or extend_build would buy on the way. "
+               f"points each costs and the connecting nodes that plan_build or {'edit_build' if self.edit_routes else 'extend_build'} would buy on the way. "
                "Covers the main tree and the draft's chosen ascendancy. Spends no evaluation ticket.",
                obj({"draft_id":text_field("A draft id from this episode, initially d0."),
                     "max_points":{"type":"integer","minimum":1,"maximum":10,"default":1,
@@ -274,6 +293,8 @@ class Environment:
                 "points_used":used, "points_remaining":[cap-n for cap,n in zip(self.drafter.task["points"],used)],
                 "supports":[{"socket":slot, "name":name} for slot,name in zip(self.editable_sockets,action["supports"])],
                 "matched_candidate_id":self.cache.get(draft.get("fingerprint"))}
+        if self.edit_routes:
+            view["attributes"] = self.drafter.attributes(draft)
         if self.stateful_routes:
             view["edit"] = self.draft_edits.get(key)
         return view
@@ -407,6 +428,16 @@ class Environment:
                 "set_supports edits by socket. get_draft shows saved nodes, points, readiness and support order. "
                 "list_candidates rereads measured results without another evaluation."
             )
+        if self.edit_routes:
+            opening["instructions"] = (
+                f"[{self.objective}] Maximize eligible native hit DPS within 120 actions and 12 tickets. "
+                f"PhysicalMaximumHitTaken must be at least {self.floors['PhysicalMaximumHitTaken']}. Meet all defense floors and 10-second resource check. "
+                f"{SAFETY_SECONDS}-second safety stop. No eligible build scores zero; ties keep first. "
+                f"Submission is optional. {REPLY_FORMAT} Use only provided tools. "
+                "observe_task shows the fixed scenario. plan_build connects targets; plan_exact_tree saves a connected tree. "
+                "Omitted base_id starts at d0. edit_build adds/removes nodes and edits mastery effects and gems together. "
+                "Known unready draft evaluation costs only an action; other evaluation requests cost a ticket. "
+                "Only native evaluation measures DPS and defense. get_draft and list_candidates reread saved facts.")
         if self.interface != "classic":
             opening["interface"] = self.interface
         return opening
@@ -431,8 +462,13 @@ class Environment:
             if not isinstance(name,str) or name not in self.validators:
                 raise ValueError("unknown tool: use one of " + ", ".join(self.validators))
             if name=="evaluate_build":
-                if self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
-                self.used+=1
+                # Only a schema-valid reference to a known, unready draft is free.
+                # A ready cache hit and malformed/unknown requests keep the old ticket contract.
+                unready = (self.edit_routes and isinstance(args,dict)
+                           and next(self.validators[name].iter_errors(args),None) is None
+                           and args["draft_id"] in self.drafts and not self.drafts[args["draft_id"]]["ready"])
+                if not unready and self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
+                if not unready: self.used+=1
             problem=next(self.validators[name].iter_errors(args),None)
             if problem: raise ValueError("invalid arguments: "+problem.message[:250])
             result=self.dispatch(name,args)
@@ -449,6 +485,105 @@ class Environment:
         reply = {key:value for key,value in record.items() if key != "arguments"}
         return {**reply, "done":self.done}
 
+    def _connected(self, plan, paid):
+        """Return only nodes connected to the free class/ascendancy starts."""
+        graph = self.drafter.graph
+        starts = {graph.start}
+        if plan["ascendancy"] in graph.asc:
+            starts.add(graph.asc[plan["ascendancy"]]["start_id"])
+        reachable = set(starts)
+        pending = list(starts)
+        while pending:
+            node = pending.pop()
+            if graph.nodes[node]["type"] == "Mastery":
+                continue
+            for other in graph.edges[node]:
+                if (other in paid and other not in reachable and
+                        graph.nodes[other].get("ascendancy") == graph.nodes[node].get("ascendancy")):
+                    reachable.add(other)
+                    pending.append(other)
+        return paid & reachable
+
+    def edit_build(self, args):
+        parent = args["base_id"]
+        if parent not in self.drafts:
+            raise ValueError("unknown draft id")
+        old = self.drafts[parent]
+        action = old["action"]
+        graph = self.drafter.graph
+        bought = set(old["plan"]["nodes"])
+        add = args.get("add_nodes", [])
+        remove = set(args.get("remove_nodes", []))
+        mastery_edits = args.get("masteries", [])
+        if set(add) & remove:
+            raise ValueError("nodes cannot be added and removed in one edit")
+        if set(add) - graph.nodes.keys():
+            raise ValueError("unknown_edit_nodes")
+        if remove - bought:
+            # Routed goals may be rejected/incomplete; permit removing those targets too.
+            targets = set(action["goals"] + action["before_jewels"] + action["asc_goals"])
+            if remove - bought - targets:
+                raise ValueError("not_allocated_edit_nodes")
+        if len({m["site"] for m in mastery_edits}) != len(mastery_edits):
+            raise ValueError("repeated mastery site in edit")
+        if remove & {m["site"] for m in mastery_edits}:
+            raise ValueError("mastery site cannot be edited and removed together")
+        if any(graph.nodes[i]["type"] in ("ClassStart", "AscendClassStart") or
+               graph.nodes[i].get("ascendancy") not in (None, old["plan"]["ascendancy"]) for i in add):
+            raise ValueError("invalid_edit_node: free start or wrong ascendancy")
+        masteries = {m["site"]:m["effect"] for m in action["masteries"] if m["site"] not in remove}
+        masteries.update((m["site"],m["effect"]) for m in mastery_edits)
+        for site in masteries:
+            if site not in graph.nodes or graph.nodes[site]["type"] != "Mastery":
+                raise ValueError("invalid mastery site")
+        targets = set(action["goals"] + action["asc_goals"] + action["before_jewels"]) | {m["site"] for m in action["masteries"]}
+        connector_drop = bool((remove & bought) - targets)
+        patch = {"base_id":parent}
+        if "exact_nodes" in action or connector_drop:
+            paid = (bought | set(add) | set(masteries)) - remove
+            reached = self._connected(old["plan"], paid)
+            if (set(add) | {m["site"] for m in mastery_edits}) - reached:
+                raise ValueError("new exact edit nodes must connect to their free start")
+            # A removed connector or node may cut off old nodes and mastery sites.
+            patch["exact_nodes"] = sorted(reached)
+            masteries = {i:e for i,e in masteries.items() if i in reached}
+        else:
+            ordinary = [i for i in add if graph.nodes[i].get("ascendancy") is None]
+            asc = [i for i in add if graph.nodes[i].get("ascendancy") is not None]
+            for field, additional in (("goals",ordinary),("asc_goals",asc),("before_jewels",[])):
+                if additional or remove.intersection(action[field]):
+                    patch[field] = list(dict.fromkeys([i for i in action[field] if i not in remove] + additional))
+        if mastery_edits or masteries != {m["site"]:m["effect"] for m in action["masteries"]}:
+            patch["masteries"] = [{"site":i,"effect":e} for i,e in masteries.items()]
+        if "gems" in args:
+            edits = {gem["socket"]:gem["name"] for gem in args["gems"]}
+            if len(edits) != len(args["gems"]):
+                raise ValueError("A physical socket can be assigned only once")
+            supports = (action["supports"] + [""]*len(self.editable_sockets))[:len(self.editable_sockets)]
+            for socket,name in edits.items():
+                supports[self.editable_sockets.index(socket)] = name
+            patch["supports"] = supports
+        result = self.dispatch("plan_build", patch)
+        record = self.draft_edits[result["draft_id"]]
+        record["disconnected_nodes"] = sorted(set(record["lost_nodes"])-remove)
+        result["disconnected_nodes"] = record["disconnected_nodes"]
+        return result
+
+    def _measured_base_delta(self, key, result):
+        """Only compare two recorded measurements; never estimate pre-evaluation DPS."""
+        base = (self.draft_edits.get(key) or {}).get("base_id")
+        cid = self.cache.get(self.drafts[base]["fingerprint"]) if base in self.drafts else None
+        if cid is None:
+            return result
+        measured = self.candidates[cid]
+        a,b = result.get("raw_dps"), measured.get("raw_dps")
+        def finite(x): return type(x) in (int,float) and math.isfinite(x)
+        result["base_delta"] = {"base_id":base,"base_candidate_id":cid,
+            "raw_dps":a-b if finite(a) and finite(b) else None,
+            "defense":{k:v-measured["defense"][k] for k,v in result["defense"].items()
+                       if finite(v) and finite(measured["defense"].get(k))}}
+        return result
+
     def dispatch(self,name,args):
         if name == "search_passives":
             return self.search_passives(args)
@@ -461,6 +596,8 @@ class Environment:
             if socket is not None or not match_names:
                 return self.public.search(filters, support_socket=socket, match_names=match_names)
             return self.dispatch("search_catalog",filters)
+        if name == "edit_build":
+            return self.edit_build(args)
         if name == "extend_build":
             patch = {"base_id":args["base_id"]}
             patch.update({"add_"+key:args[key] for key in ("goals","asc_goals") if key in args})
@@ -548,11 +685,23 @@ class Environment:
                     "changed_fields":sorted(field for field in base.keys() | saved.keys()
                                             if base.get(field) != saved.get(field)),
                 }
+            if self.edit_routes:
+                before = set(self.drafts[parent]["plan"]["nodes"])
+                after = set(state["plan"]["nodes"])
+                removed_targets = set(self.drafts[parent]["action"]["goals"] + self.drafts[parent]["action"]["asc_goals"] +
+                                      self.drafts[parent]["action"]["before_jewels"])
+                removed_targets -= set(state["action"]["goals"] + state["action"]["asc_goals"] + state["action"]["before_jewels"])
+                if "exact_nodes" in state["action"]:
+                    removed_targets |= set(self.drafts[parent]["action"].get("exact_nodes", ())) - set(state["action"]["exact_nodes"])
+                self.draft_edits[key].update(gained_nodes=sorted(after-before), lost_nodes=sorted(before-after),
+                                             disconnected_nodes=sorted((before-after)-removed_targets))
             if self.g2:
                 summary = self.draft_view(key)
                 errors = self.compact_edit_errors(state["errors"]) if self.routes else state["errors"]
                 summary.update(base_id=parent, errors=errors, goal_feedback=self.goal_feedback(state["errors"]),
                                unchanged_from_base=state["action"] == self.drafts[parent]["action"])
+                if self.edit_routes:
+                    summary.update({k:self.draft_edits[key][k] for k in ("gained_nodes","lost_nodes","disconnected_nodes")})
                 if normalized:
                     summary["normalized_supports"] = normalized
                 return summary
@@ -566,7 +715,7 @@ class Environment:
                 return {**self.draft_view(key), "errors":self.compact_edit_errors(draft["errors"]) if self.routes else draft["errors"],
                         "goals":draft["action"]["goals"],"asc_goals":draft["action"]["asc_goals"],
                         "masteries":draft["action"]["masteries"]}
-            return {"draft_id":key,**self.drafts[key]}
+            return {"draft_id":key,**self.drafts[key], **({"attributes":self.drafter.attributes(self.drafts[key])} if self.edit_routes else {})}
         if name=="evaluate_build":
             key=args["draft_id"]
             if key not in self.drafts: raise ValueError("unknown draft id")
@@ -578,7 +727,7 @@ class Environment:
                 cached={**self.candidates[cid],"cached":True,"native_call":False}
                 if self.g1:
                     cached.update(first_draft_id=cached["draft_id"],draft_id=key)
-                return cached
+                return self._measured_base_delta(key,cached) if self.edit_routes else cached
             cid=f"c{len(self.candidates)+1}"
             try:
                 measured=self.drafter.evaluate(state,self.folder/cid)
@@ -606,8 +755,9 @@ class Environment:
             if result["status"]=="pass":
                 if not result["eligible_dps"] or not math.isfinite(result["eligible_dps"]): raise RuntimeError("invalid eligible score")
                 if self.first_pass is None: self.first_pass=self.used
+            reply = self._measured_base_delta(key,copy.deepcopy(result)) if self.edit_routes else result
             self.candidates[cid]=result; self.cache[fp]=cid
-            return result
+            return reply
         cid=args["candidate_id"]
         if cid not in self.candidates: raise ValueError("unknown measured candidate id")
         c=self.candidates[cid]; self.submitted=cid
