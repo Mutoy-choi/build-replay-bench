@@ -124,6 +124,7 @@ class Connector:
                      "answer_tokens": self.args.answer_tokens,
                      "max_completion_tokens": self.args.thinking_tokens + self.args.answer_tokens,
                      "context_input_limit": self.args.context_input_limit,
+                     "context_keep": self.args.context_keep,
                      "temperature": self.args.temperature, "seed": self.args.seed,
                      "server_contract": "llama-server reasoning-budget must match thinking_tokens"})
 
@@ -149,20 +150,26 @@ class Connector:
         try:
             # Public history is dropped in complete turns, never by removing a
             # tool result alone. This is context counting, not a model retry.
+            # A full window is cut to context_keep in one go: every cut makes the
+            # server read all later turns again, so cutting each turn is slow.
+            target = self.args.context_input_limit
             while True:
                 body = self.body()
                 count = self.post("/v1/chat/completions/input_tokens", body)["input_tokens"]
-                if count <= self.args.context_input_limit:
+                if count <= target or (not self.history and count <= self.args.context_input_limit):
                     break
                 if not self.history:
                     raise ValueError("context_limit_pre_send")
+                target = self.args.context_keep
                 self.history.pop(0)
                 dropped += 1
             row.update(counted_input=count, dropped_turns=dropped)
             response = self.post("/v1/chat/completions", body)
             choice = response["choices"][0]
             message = choice["message"]
-            row.update(usage=response.get("usage"), finish_reason=choice.get("finish_reason"))
+            # llama-server's own split: tokens reused, read and written, with milliseconds.
+            row.update(usage=response.get("usage"), finish_reason=choice.get("finish_reason"),
+                       timings=response.get("timings"))
             raw, thought, problem = reply_frame(message)
             row["raw_answer"] = raw
             # Retokenized counts are separate diagnostics, not necessarily the
@@ -216,6 +223,8 @@ def parse_args(argv=None):
     parser.add_argument("--thinking-tokens", type=int, default=0)
     parser.add_argument("--answer-tokens", type=int, default=1024)
     parser.add_argument("--context-input-limit", type=int, default=14000)
+    parser.add_argument("--context-keep", type=int,
+                        help="Input tokens left after a full window is cut (default: 70%% of the limit)")
     parser.add_argument("--request-timeout", type=float, default=180)
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=1729)
@@ -228,6 +237,10 @@ def parse_args(argv=None):
     if (args.thinking_tokens < 0 or args.answer_tokens < 1
             or args.context_input_limit < 1 or args.request_timeout <= 0):
         parser.error("Token limits and timeout must be positive (thinking may be zero)")
+    if args.context_keep is None:
+        args.context_keep = args.context_input_limit * 7 // 10
+    if not 1 <= args.context_keep <= args.context_input_limit:
+        parser.error("--context-keep must be between 1 and --context-input-limit")
     return args
 
 
