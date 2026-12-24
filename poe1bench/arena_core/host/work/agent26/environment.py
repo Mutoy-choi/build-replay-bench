@@ -39,10 +39,13 @@ def argument_problem(problem):
         reason = f"has {len(value)} items, {'at most' if kind == 'maxItems' else 'at least'} {limit} allowed"
     elif kind in ("maxLength","minLength"):
         reason = f"has {len(value)} characters, {'at most' if kind == 'maxLength' else 'at least'} {limit} allowed"
-    elif kind == "type":
-        reason = f"must be {limit}, not {json.dumps(value)[:60]}"
+    elif kind in ("type","enum"):
+        allowed = limit if kind == "type" else "one of " + ", ".join(map(str,limit))
+        reason = f"must be {allowed}, not {json.dumps(value)[:60]}"
     else:
-        reason = problem.message[:300]
+        reason = problem.message
+        if len(reason) > 300:  # jsonschema puts the value first and the reason last.
+            reason = f"{reason[:60]} ... {reason[-200:]}"
     return f"invalid arguments: {where + ': ' if where else ''}{reason}"
 
 

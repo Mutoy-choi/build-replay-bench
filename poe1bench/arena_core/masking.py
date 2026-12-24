@@ -215,7 +215,7 @@ class View:
             code, name = text.split(":", 1)
             return f"{code}:{self._name('support', name)}"
         if match := _ERROR_IDS.match(text):
-            return match[0] + re.sub(r"\d+(?! total)", lambda m: str(self._id(int(m[0]))), text[match.end():])
+            return match[0] + re.sub(r"\d+(?!\d| total)", lambda m: str(self._id(int(m[0]))), text[match.end():])
         return self.text(text)
 
     def _stats(self, value):

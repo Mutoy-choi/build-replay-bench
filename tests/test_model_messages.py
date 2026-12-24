@@ -1,4 +1,5 @@
 """What a model reads back: the field, the reason and the way out, also when names are hidden."""
+import hashlib
 import json
 
 import pytest
@@ -22,6 +23,7 @@ def test_a_wrong_call_names_the_field_and_the_reason(room, many):
     assert error("search_passives", query="x" * 300).startswith("invalid arguments: query: has 300 characters, at most ")
     assert error("evaluate_build", draft_id=1) == "invalid arguments: draft_id: must be string, not 1"
     assert error("plan_build", goals=[1, "2"]) == 'invalid arguments: goals[1]: must be integer, not "2"'
+    assert error("search_passives", node_type="q" * 400).startswith("invalid arguments: node_type: must be one of ")
     assert "'draft_id' is a required property" in error("evaluate_build")
     assert error("get_draft", draft_id="d9") == "unknown draft id: the latest is d0"
     assert error("edit_build", base_id="d0", add_nodes=[1]) == "unknown_edit_nodes:[1]"
@@ -71,3 +73,30 @@ def test_changed_nodes_are_listed_once(room):
 def test_plural_skill_names_are_hidden_too():
     assert without_skill_names("+2 to maximum number of Summoned Mirage Archers", "X") == "+2 to maximum number of Summoned Xs"
     assert without_skill_names("Unleashed", "X") == "Unleashed"
+
+
+def test_a_shortened_error_keeps_its_count_when_names_are_hidden(room):
+    call = room("ranger")
+    view = View(call.catalog(), 5)
+    loose = [entry["id"] for entry in call("search_passives", node_type="Notable", ascendancy="ordinary", limit=40)["entries"]]
+    reply = view.reply(call.reply("plan_exact_tree", {"exact_nodes": loose, "ascendancy": "Deadeye"}))
+    error, = [e for e in reply["result"]["errors"] if e.startswith("unconnected_exact_nodes:")]
+    assert f"({len(loose)} total; see full get_draft)" in error and "-" not in error
+
+
+PINS = {
+    ("poe1-synthetic-3.30-v0.5-templar-g1", "routes-v10-parser"): "8c7a9f7a17dd01d2",
+    ("poe1-synthetic-3.30-v0.5-ranger-g1", "routes-v10-parser"): "e547db71cbe4ce23",
+    ("poe1-synthetic-3.30-v0.5-shadow-g1", "routes-v10-parser"): "cb9cfdb4d6477115",
+}
+
+
+@pytest.mark.parametrize("track", ["templar", "ranger", "shadow"])
+def test_a_text_change_needs_a_new_interface_id(room, track, many):
+    """Results under one id must come from one interface. If this fails, change the id first and then the pin."""
+    opening, call = room(track, with_opening=True)
+    wrong = [("plan_build", {"goals": many}), ("plan_build", {}), ("evaluate_build", {"draft_id": "d0"}),
+             ("edit_build", {"base_id": "d0", "add_nodes": [1]}), ("nope", {}), ("<malformed>", {"problem": "several_actions"})]
+    seen = [opening, *(call.reply(name, arguments) for name, arguments in wrong)]
+    digest = hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()[:16]
+    assert PINS.get((opening["version"], opening["interface"])) == digest, digest

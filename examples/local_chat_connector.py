@@ -62,22 +62,37 @@ def action_schema(tools):
 
 
 def split_thought(message):
-    """Never put reasoning in the participant pipe or back into its chat history."""
+    """Keep reasoning out of the participant pipe and the chat history. A tag inside a JSON value is only text."""
     answer = message.get("content") or ""
     thought = message.get("reasoning_content") or message.get("reasoning") or ""
     if not isinstance(answer, str) or not isinstance(thought, str):
         raise ValueError("Unexpected response content type")
-    if "<think>" in answer:
-        before, _, rest = answer.partition("<think>")
-        inside, seal, after = rest.partition("</think>")
-        if not seal:
-            return "", thought + inside, "unterminated_thought"
-        thought += inside
-        answer = before + after
-    elif "</think>" in answer:
-        before, _, answer = answer.partition("</think>")
-        thought += before
-    return answer, thought, None
+    try:
+        json.loads(answer)
+        return answer, thought, None
+    except (ValueError, RecursionError):
+        pass
+    head, seal, rest = answer.partition("</think>")
+    if seal and "<think>" not in head:  # The chat template had already opened the thought.
+        thought, answer = thought + head, rest
+    kept, at = [], 0
+    while (start := answer.find("<think>", at)) >= 0:
+        brace = answer.find("{", at)
+        if 0 <= brace < start:
+            try:
+                end = json.JSONDecoder().raw_decode(answer, brace)[1]
+            except (ValueError, RecursionError):
+                end = brace + 1
+            kept.append(answer[at:end])
+            at = end
+            continue
+        kept.append(answer[at:start])
+        end = answer.find("</think>", start)
+        if end < 0:
+            return "".join(kept), thought + answer[start + len("<think>"):], "unterminated_thought"
+        thought += answer[start + len("<think>"):end]
+        at = end + len("</think>")
+    return "".join([*kept, answer[at:]]), thought, None
 
 
 def reply_frame(message):
@@ -111,6 +126,7 @@ class Connector:
         self.history = []
         self.turn = 0
         self.failed_turns = 0
+        self.replaced_results = 0
         self.log = free_path(args.log)
         self.log.parent.mkdir(parents=True, exist_ok=True)
         with self.log.open("x", encoding="utf-8"):
@@ -212,7 +228,9 @@ class Connector:
                 target = self.args.context_keep
                 self.history.pop(0)
                 dropped += 1
-            elif not (self.history and self.shorten(self.history[0], count)):
+            elif self.history and self.shorten(self.history[0], count):
+                self.replaced_results += 1
+            else:
                 raise ValueError("context_limit_pre_send")
 
     @staticmethod
@@ -249,7 +267,8 @@ class Connector:
         row = {"event": "turn", "turn": self.turn, "mode": self.args.mode}
         try:
             body, count, dropped = self.fit(failures)
-            row.update(counted_input=count, dropped_turns=dropped)
+            # replaced_results counts newest results that the model could not see. It should stay 0.
+            row.update(counted_input=count, dropped_turns=dropped, replaced_results=self.replaced_results)
             try:
                 response = clean(self.ask("/v1/chat/completions", body, failures))
                 self.failed_turns = 0

@@ -23,6 +23,8 @@ def test_a_connector_can_forward_raw_text_as_one_json_string():
     f"```json\n{TEXT}\n```",
     f"I will look for life first.\n{TEXT}",
     f'<think>Maybe {{"name": "observe_task"}}?</think>{TEXT}',
+    f"<think>First.</think><think>Second {{x}}.</think>{TEXT}",
+    f"{TEXT}<think>Submit next?</think>",
     f"[{TEXT}]",
     f'{{"type": "function", "id": "call_1", "function": {TEXT}}}',
     f'{{"tool_calls": [{{"function": {TEXT}}}]}}',
@@ -45,6 +47,11 @@ def test_a_call_without_arguments_has_none():
     ('{"name": "observe_task", "name": "submit_build"}', "json_decode_failed"),
     (TEXT + TEXT, "several_actions"),
     (f'{{"tool_calls": [{TEXT}, {TEXT}]}}', "several_actions"),
+    (f'{{"tool_calls": [{TEXT}]}}{{"tool_calls": [{TEXT}]}}', "several_actions"),
+    (f'{{"tool_calls": [{TEXT}]}}{TEXT}', "several_actions"),
+    (f"{TEXT}<think>Next.</think>{TEXT}", "several_actions"),
+    (f"<think>a</think>{TEXT}<think>b</think>{TEXT}", "several_actions"),
+    ('{"tool_calls": []}', "action_name_missing"),
     ('{"arguments": {}}', "action_name_missing"),
     ('{"name": "search_passives", "queries": ["maximum life"]}', "action_fields_unexpected"),
     ('{"name": "observe_task", "arguments": [1]}', "arguments_not_object"),
@@ -52,6 +59,12 @@ def test_a_call_without_arguments_has_none():
 ])
 def test_an_unclear_reply_is_refused_with_its_reason(text, problem):
     assert read_reply(text) == ({"name": "<malformed>", "arguments": {"problem": problem}}, "refused")
+
+
+def test_a_thought_tag_inside_a_value_is_only_text():
+    call = {"name": "search_passives", "arguments": {"query": "<think>a</think>b"}}
+    assert read_reply(json.dumps(call)) == (call, "exact")
+    assert read_reply("<think>x</think>" + json.dumps(call)) == (call, "repaired")
 
 
 def test_the_agent_learns_the_format_and_why_a_reply_failed(room):

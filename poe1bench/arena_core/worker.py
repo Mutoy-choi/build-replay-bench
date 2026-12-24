@@ -181,23 +181,41 @@ def decode_action(line):
     return decode_action_with_failure(line)[0]
 
 
-def _single_call(text):
-    """The one call in a reply. Raises ValueError with a failure code when there is none or more than one."""
-    text, found, at = text.rpartition("</think>")[2], [], 0
-    while (at := text.find("{", at)) >= 0:
+def _objects(text):
+    """Every JSON object outside the thought blocks of a reply. A tag inside a JSON value is only text."""
+    head, seal, rest = text.partition("</think>")
+    if seal and "<think>" not in head:
+        text = rest  # The chat template had already opened the thought.
+    found, at = [], 0
+    while (brace := text.find("{", at)) >= 0:
+        thought = text.find("<think>", at)
+        if 0 <= thought < brace:
+            end = text.find("</think>", thought)
+            if end < 0:
+                break
+            at = end + len("</think>")
+            continue
         try:
-            value, at = _JSON.raw_decode(text, at)
+            value, at = _JSON.raw_decode(text, brace)
         except (ValueError, RecursionError):
             raise ValueError("json_decode_failed") from None
         found.append(value)
+    return found
+
+
+def _single_call(text):
+    """The one call in a reply. Raises ValueError with a failure code when there is none or more than one."""
+    found = _objects(text)
     if not found:
         raise ValueError("json_decode_failed")
+    if len(found) != 1:
+        raise ValueError("several_actions")
     call = found[0]
     if isinstance(call.get("tool_calls"), list) and len(call) == 1:
         found = call["tool_calls"]
-        call = found[0] if found else {}
-    if len(found) != 1:
-        raise ValueError("several_actions")
+        if len(found) != 1:
+            raise ValueError("several_actions" if found else "action_name_missing")
+        call = found[0]
     call = {key: value for key, value in call.items() if key not in ("type", "id", "index")}
     if isinstance(call.get("function"), dict) and len(call) == 1:
         call = call["function"]

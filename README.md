@@ -14,7 +14,7 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.5`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v9-replies`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.5`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v10-parser`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
 Each task has 120 actions and 12 evaluation tickets. A ticket pays for an engine run. An evaluation request that measures nothing (an unready draft, an already measured build or a wrong ID) costs only an action. The 10800-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
@@ -126,6 +126,15 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Stricter reply reading (task v0.5, `routes-v10-parser`)
+
+A second review found replies with two calls that were read as one: two API envelopes, or a thought block between
+two calls. They are now refused as `several_actions`. Several thought blocks are removed, and a thought tag inside a
+JSON value stays as text. With hidden names, an error that shortened a list showed a wrong count. All replies in the
+nine v0.5 model runs were exact JSON under `routes-v9-replies`, so these faults did not touch them. A test now fails
+when the opening or an error text changes under an unchanged interface id. The connector log counts results that the
+model could not see as `replaced_results`.
 
 ### Clear replies (task v0.5, `routes-v9-replies`)
 

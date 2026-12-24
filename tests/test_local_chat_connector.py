@@ -150,6 +150,29 @@ def test_unusable_answer_is_labelled(start, content, finish, problem):
     assert read_reply(connector.frame_text(c.next_reply()[0]))[1] == "refused" and last(c)["problem"] == problem
 
 
+@pytest.mark.parametrize(("text", "kept", "thought"), [
+    (f"<think>a</think><think>b {{x}}</think>{RAW}", RAW, "ab {x}"),
+    (f"plan {{x}}</think>{RAW}", RAW, "plan {x}"),
+    (f"{RAW}<think>next</think>{RAW}", RAW + RAW, "next"),
+    ('{"query":"<think>a</think>b"}', '{"query":"<think>a</think>b"}', ""),
+    ('<think>a</think>{"query":"<think>b</think>"}', '{"query":"<think>b</think>"}', "a"),
+])
+def test_thoughts_stay_out_and_values_stay_whole(text, kept, thought):
+    assert connector.split_thought({"content": text}) == (kept, thought, None)
+
+
+def test_a_large_newest_result_survives_the_cut(start):
+    """It fits in the window but not in context_keep. It used to be dropped with the old turns."""
+    size = {"small": 30, "large": 60}
+    c = start(Server([answer()] * 3, tokens=lambda body: 20 + sum(size[json.loads(m["content"])["result"]]
+                                                                for m in body["messages"][3::2])))
+    for result in ("small", "large"):
+        c.feedback(RAW, {"content": RAW}, {**EVENT, "result": result})
+    c.next_reply()
+    assert [json.loads(group[-1]["content"])["result"] for group in c.history] == ["large"]
+    assert last(c)["dropped_turns"] == 1 and last(c)["replaced_results"] == 0
+
+
 def test_any_text_survives_the_pipe(start):
     for text in ("확인 " + RAW, "\u2728" + RAW, "\ud83d" + RAW):  # Korean, an emoji and half an emoji.
         c = start(Server([answer(text)]))
@@ -183,6 +206,7 @@ def test_result_that_cannot_fit_is_announced(start, mode):
     (group,) = c.history
     shown = json.loads(group[-1]["content"])
     assert "result" not in shown and "smaller limit" in shown["note"] and shown["budget"] == EVENT["budget"]
+    assert last(c)["replaced_results"] == 1
 
 
 def test_schema_lets_every_tool_call_end():
