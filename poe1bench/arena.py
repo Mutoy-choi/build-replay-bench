@@ -273,7 +273,7 @@ def validate_room_candidates(calls, summary, grades, natives, *, g1, hashes=None
             if observed.get("native_call") or observed.get("cached"):
                 raise ValueError("Candidate evidence on an action other than evaluate_build")
             if (call.get("ok") is True and call["name"] in (
-                    "plan_build", "plan_exact_tree", "extend_build", "set_supports", "get_draft")
+                    "plan_build", "plan_exact_tree", "edit_build", "extend_build", "set_supports", "get_draft")
                     and isinstance(observed.get("draft_id"), str)):
                 draft_views.setdefault(observed["draft_id"], {}).update(
                     (field, observed[field]) for field in ("fingerprint", "ready") if field in observed)
@@ -406,10 +406,10 @@ def terminal_transport(room, summary, *, content=None):
     return stop
 
 
-def _replay_receipt(identity, opening, summary, grades, hashes, transport):
+def _replay_receipt(identity, opening, summary, grades, hashes, transport, *, progress):
     receipt = {**identity, "track": opening["case"], **verdict(summary, grades, transport),
                "replayed_public_actions": summary["budget"]["actions_used"], "native_candidates": len(grades),
-               "all_artifacts_matched": True, "source_sha256": hashes}
+               "all_artifacts_matched": True, "source_sha256": hashes, **progress}
     if assets.g1_enabled(identity["version"]):
         receipt.update(transport_stop=transport, candidate_xml_byte_identical=True)
     if objective := session_objective(opening):
@@ -417,7 +417,7 @@ def _replay_receipt(identity, opening, summary, grades, hashes, transport):
     return receipt
 
 
-def verify_replay_receipt(receipt, seal, opening, summary, grades, hashes, transport):
+def verify_replay_receipt(receipt, seal, opening, summary, grades, hashes, transport, *, progress):
     """Bind an already produced replay receipt to all source evidence of this room."""
     identity = {key: seal[key] for key in ("version", "interface", "kit_sha256", "assets") if key in seal}
     if (identity.get("version"), identity.get("interface")) != (opening["version"], opening.get("interface")):
@@ -425,7 +425,7 @@ def verify_replay_receipt(receipt, seal, opening, summary, grades, hashes, trans
     verify_room_seal(seal, identity, opening["case"], hashes, transport)
     if seal.get("objective") != session_objective(opening):
         raise ValueError("Replay objective differs from the source opening")
-    expected = _replay_receipt(identity, opening, summary, grades, hashes, transport)
+    expected = _replay_receipt(identity, opening, summary, grades, hashes, transport, progress=progress)
     if not isinstance(receipt, dict) or any(receipt.get(key) != expected.get(key) for key in (
             "version", "interface", "kit_sha256", "assets", "track", "source_sha256")):
         raise ValueError("Replay receipt identifies a different room or candidate evidence")
@@ -792,7 +792,15 @@ def grade(args, identity):
                     raise ValueError(f"Independent PoB replay changed {cid}/{name}")
                 if name == "grade.json":
                     candidates[cid] = json.loads(current)
-        report = _replay_receipt(identity, opening, new_summary, candidates, hashes, transport)
+        # Compute the progress diagnostics from the independently replayed
+        # ledger and candidate artifacts, not the participant's report.
+        from . import metrics
+        replay_calls = [row["data"] for row in after if row["event"] == "tool"]
+        replay_natives = {cid: assets.read(repeat / cid / "native.json") for cid in new_candidates}
+        validation = metrics._validation_counts(opening["case"], candidates, replay_natives)
+        progress = metrics._ledger_progress(replay_calls, validation["rule_violations_by_candidate"])
+        report = _replay_receipt(identity, opening, new_summary, candidates, hashes, transport,
+                                 progress=progress)
         if source_evidence_gaps:
             report["source_terminal_evidence_missing"] = sorted(source_evidence_gaps)
         assets.write(stage / "verdict.json", report)

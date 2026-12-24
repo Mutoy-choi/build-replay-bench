@@ -17,7 +17,7 @@ from .arena import (
 from .arena_core import assets
 
 
-_EDIT_TOOLS = ("plan_build", "plan_exact_tree", "extend_build", "set_supports")
+_EDIT_TOOLS = ("plan_build", "plan_exact_tree", "edit_build", "extend_build", "set_supports")
 _SEARCH_TOOLS = ("search_catalog", "search_passives", "search_supports", "list_next_passives")
 _INSPECT_TOOLS = ("observe_task", "inspect_entry", "get_draft", "list_candidates")
 
@@ -34,6 +34,41 @@ def _error_kind(message):
     if code in ("mana", "life") and context:
         return code + ":" + context.split(":", 1)[0]
     return code
+
+
+# Fixed parser codes only: never expose arbitrary participant text in summaries.
+_REFUSAL_CODES = frozenset(("json_decode_failed", "several_actions", "action_name_missing",
+                            "action_fields_unexpected", "arguments_not_object"))
+
+
+def _ledger_progress(calls, failed_rules):
+    """Highest milestone witnessed by a public ledger, regardless of final score.
+
+    A parsed but invalid tool call reaches stage 1. The default d0 does not
+    count as a draft. An engine verdict can be ineligible or inconclusive and
+    still reach stage 4. An eligible measured verdict reaches stage 5 even
+    when the final session score is zero or unavailable (e.g. a safety stop).
+    Failed rules count distinct measured candidates, not repeated cache hits.
+    """
+    stage = 0
+    refusals = Counter()
+    for call in calls:
+        name, result = call["name"], call["result"]
+        if name == "<malformed>":
+            args = call.get("arguments")
+            problem = args.get("problem") if isinstance(args, dict) else None
+            code = problem if isinstance(problem, str) and problem in _REFUSAL_CODES else "unknown"
+            refusals[code] += 1
+            continue
+        stage = max(stage, 1)
+        if not call["ok"]:
+            continue
+        if name in _EDIT_TOOLS and isinstance(result.get("draft_id"), str) and result["draft_id"] != "d0":
+            stage = max(stage, 3 if result.get("ready") is True else 2)
+        if name == "evaluate_build" and result.get("native_call") is True:
+            stage = max(stage, 5 if result.get("status") == "pass" else 4)
+    return {"stage": stage, "refusal_reasons": dict(sorted(refusals.items())),
+            "failed_rules": dict(sorted(failed_rules.items()))}
 
 
 def _exploration(calls, grades=None):
@@ -692,10 +727,12 @@ def episode_metrics(room, trace, *, kit=None, assets_dir=None, demo=False, verif
     observations = [] if detailed else None
     research_turns = None
     trace_data = _scripted_metrics(room, measured)
+    validation = _validation_counts(opening["case"], grades, natives)
+    progress = _ledger_progress(calls, validation["rule_violations_by_candidate"])
     result = {"room": str(room), "trace": str(trace) if trace is not None else None,
             "track": opening["case"], "version": opening["version"],
             "interface": opening.get("interface", "classic"),
-            **official, **explore, **_validation_counts(opening["case"], grades, natives), **trace_data,
+            **official, **explore, **validation, **progress, **trace_data,
             "termination_reason": stop, "valid_final_submission": official["outcome"] == "valid_submission",
             "submitted_raw_dps": selected_grade.get("raw_dps"),
             "first_to_final": _gain(selected, first), "first_to_best": _gain(best, first),
@@ -716,7 +753,8 @@ def episode_metrics(room, trace, *, kit=None, assets_dir=None, demo=False, verif
         if replay_receipt is not None:
             receipt_bytes = Path(replay_receipt).read_bytes()
             receipt = json.loads(receipt_bytes)
-            verify_replay_receipt(receipt, seal, opening, summary, grades, hashes, stop)
+            verify_replay_receipt(receipt, seal, opening, summary, grades, hashes, stop,
+                                  progress=progress)
             result["candidate_evidence"].update(level="archived_independent_replay",
                                                 replay_receipt_sha256=sha256(receipt_bytes).hexdigest())
     if constraint_progress:
