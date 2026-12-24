@@ -31,6 +31,7 @@ def main():
     os.environ["POB_REPO"] = str(pob)
     if runtime:
         from poe1bench import arena_core
+        os.environ["POE_LINUX_RUNTIME"] = str(runtime)
         os.environ["POE_LINUX_BOOTSTRAP"] = str(Path(arena_core.__file__).with_name("launch.lua"))
     rng = random.Random(opts.seed)
     matches = {"value": 0, "required": 0}
