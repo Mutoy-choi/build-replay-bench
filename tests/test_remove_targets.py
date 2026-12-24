@@ -40,7 +40,7 @@ def test_dropping_targets_undoes_adding_them(room, track):
 def test_bundled_keystone_retry_uses_latest_public_target(verdict):
     from poe1bench import search_participant as search
 
-    opening = {"interface": "routes-v6-reply", "draft_id": "d0",
+    opening = {"interface": "routes-v7-actions", "draft_id": "d0",
                "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
     policy = search.Policy(opening, variant="keystone-retry")
     # IDs are synthetic. Search results are public evidence of node type.
@@ -70,7 +70,7 @@ def test_bundled_keystone_retry_uses_latest_public_target(verdict):
 
 def test_keystone_retry_does_not_remove_on_pass():
     from poe1bench import search_participant as search
-    opening = {"interface": "routes-v6-reply", "draft_id": "d0",
+    opening = {"interface": "routes-v7-actions", "draft_id": "d0",
                "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
     policy = search.Policy(opening, variant="keystone-retry")
     policy.keystone_targets = {42}
@@ -78,3 +78,24 @@ def test_keystone_retry_does_not_remove_on_pass():
     assert next(edit)["name"] == "get_draft"
     action = edit.send({"goals": [42], "points_remaining": [10]})
     assert action["name"] == "search_passives"
+
+
+def test_bundled_policy_is_action_limited_not_elapsed_time():
+    from poe1bench import search_participant as search
+    from poe1bench import arena
+    from poe1bench.arena_core import worker
+
+    class Clock:
+        now = 0
+        def __call__(self):
+            return self.now
+
+    clock = Clock()
+    opening = {"interface": "routes-v7-actions", "draft_id": "d0",
+               "budget": {"actions_remaining": 120, "evaluations_remaining": 12}}
+    policy = search.Policy(opening, clock=clock, variant="keystone-retry")
+    first = policy.choose()
+    clock.now = 1200  # beyond the historical timer, within the safety stop
+    assert policy.choose() == first
+    assert arena.BUDGET == {"actions": 120, "evaluation_tickets": 12, "seconds": 3600}
+    assert worker.WALL == 3600

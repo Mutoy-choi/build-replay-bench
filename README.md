@@ -14,9 +14,9 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.2`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v6-reply`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.3`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v7-actions`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
-Each task has a budget of 120 actions, 12 evaluation tickets, and 600 seconds. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
+Each task has 120 actions and 12 evaluation tickets; the 3600-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
 ## Reproduce from a clean environment
 
@@ -49,7 +49,7 @@ To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRA
 
 ## Explore from the current tree
 
-`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. `extend_build` adds targets to a draft and drops them again with `remove_goals` or `remove_asc_goals`, which refunds connecting nodes that nothing else needs. These changes and the reply rules below moved the interface from `routes-v3-catalog` to `routes-v6-reply`. Rooms recorded under another interface are not comparable.
+`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. `extend_build` adds targets to a draft and drops them again with `remove_goals` or `remove_asc_goals`, which refunds connecting nodes that nothing else needs. These changes and the reply rules below moved the interface from `routes-v3-catalog` to `routes-v6-reply`. The action-budget change then introduced `routes-v7-actions` (task v0.3). Rooms recorded under another interface are not comparable.
 
 ## Hide names to separate recall from search
 
@@ -72,6 +72,37 @@ This project is not affiliated with or endorsed by Grinding Gear Games or Path o
 Each reply is one line with one JSON object, for example `{"name": "observe_task", "arguments": {}}`. The opening states this form. A model often wraps its call in a code fence, a sentence, a `</think>` block or an API envelope such as `{"function": {...}}`. If the reply holds exactly one call, the suite unwraps it. It does not guess a tool field or value. Any other reply costs one action, and the error names the reason and repeats the form.
 
 To forward a model's text unchanged, print it as one JSON string per line. Raw text with line breaks would count as several replies. The summary reports `replies_exact`, `replies_repaired` and `replies_refused`, and `participant-view.jsonl` keeps the text of every reply that was not exact.
+
+### Common local chat connector
+
+`examples/local_chat_connector.py` is an optional standard-library participant
+for a loopback llama-server with the OpenAI-compatible chat and tokenization
+endpoints. It uses the opening's public tool schemas. Choose `--mode tools`
+for native tool calling, `--mode schema` for server JSON-schema constrained
+answers, or `--mode raw` only when neither is offered. The connector sends
+one completion request per turn, with no silent retry or mode fallback.
+It does not correct or invent tool fields. A raw answer is sent as one JSON
+string per line so the shared host parser can classify it as exact, repaired
+or refused. Explicit JSON null declares a voluntary stop.
+
+For reasoning models, start llama-server with `--reasoning-format deepseek
+--reasoning-budget 1024` and pass `--thinking-tokens 1024 --answer-tokens
+1024`. For nonreasoning models use `--reasoning off --thinking-tokens 0`.
+The server caps thinking independently and receives a total completion bound
+equal to the sum; the connector keeps thoughts out of the pipe and rejects a
+final answer above its own retokenized answer cap rather than cutting it.
+Retokenized counts are diagnostics; record the server usage separately. Use
+an input limit below the server context size minus that completion bound.
+No API key, private endpoint, model weights or remote service is needed.
+
+```bash
+build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./pob-runtime --track ranger --out ./local-run --agent-id local-model --agent /absolute/path/to/python -I -S -B /absolute/path/to/examples/local_chat_connector.py --server http://127.0.0.1:58741 --model local-model --mode schema --thinking-tokens 1024 --answer-tokens 1024 --log /absolute/private/path/local-usage.jsonl
+```
+
+The fresh connector log is local only. It contains mode, bounded turn settings,
+answer text, server finish reason, server token usage, separately retokenized
+thought/answer counts, elapsed time, and any failure. Keep it and the room
+transcript off GitHub. No hidden reasoning text is stored by the connector.
 
 ### Local JSONL smoke example
 

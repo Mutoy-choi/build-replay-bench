@@ -163,14 +163,13 @@ def targets(pages, field, cap, limit=6, forbidden=()):
 
 class Policy:
     def __init__(self, opening, clock=monotonic, *, variant="baseline"):
-        if opening.get("interface") != "routes-v6-reply" or opening.get("draft_id") != "d0":
-            raise ValueError("Expected an empty routes-v6-reply room")
+        if opening.get("interface") != "routes-v7-actions" or opening.get("draft_id") != "d0":
+            raise ValueError("Expected an empty routes-v7-actions room")
         if variant not in POLICIES:
             raise ValueError("Unknown search policy variant")
         self.variant = variant
         self.budget = opening["budget"]
-        self.clock = clock
-        self.start = clock()
+        # Keep the injectable clock argument for callers; policy decisions are action-based.
         self.candidates = []
         self.fingerprints = set()
         self.keystone_targets = set()
@@ -178,7 +177,7 @@ class Policy:
         self.next = next(self.steps)
 
     def choose(self):
-        if self.budget["actions_remaining"] <= 1 or self.clock() - self.start >= 560:
+        if self.budget["actions_remaining"] <= 1:
             return self.submission()
         return self.next
 

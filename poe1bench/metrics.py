@@ -966,7 +966,7 @@ def _research_metrics(calls, exploration, official, search_details, turns=None, 
                    "actions": [action_checkpoint(action, action if action <= len(calls) else None)
                                for action in (10, 30, 60, 90, 120)],
                    "elapsed_seconds": []}
-    for second in (60, 180, 300, 600):
+    for second in (60, 180, 300, 600, BUDGET["seconds"]):
         reached = True if observed_through >= second else False if terminal_elapsed is not None else None
         index = _checkpoint_prefix(action_windows, second) if reached else None
         request_index = _checkpoint_prefix(token_windows, second) if reached and turns is not None else None

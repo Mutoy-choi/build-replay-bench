@@ -16,7 +16,7 @@ from time import monotonic
 from .arena_core import assets
 from .arena_core.worker import ARTIFACTS, BEST_ELIGIBLE, PipeCalls, PipeDeadline, closed_host_pipe, session_objective
 
-BUDGET = {"actions": 120, "evaluation_tickets": 12, "seconds": 600}
+BUDGET = {"actions": 120, "evaluation_tickets": 12, "seconds": assets.SAFETY_SECONDS}
 # Production startup can contain two native operations bounded at 120 s each.
 # An admitted action can contain a native operation bounded at 120 s.
 _WORKER_START_SECONDS = 270

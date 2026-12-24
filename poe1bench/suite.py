@@ -102,7 +102,7 @@ def _record(row, episode, receipt, end):
     """Apply the existing objective only to verified tasks, retaining G1 diagnostics."""
     evidence = episode["candidate_evidence"]
     stop = episode["termination_reason"]
-    row.update(termination=stop, outcome=episode["outcome"],
+    row.update(termination=stop, safety_stop=stop == "wall_limit", outcome=episode["outcome"],
                evaluation_statuses=episode["evaluation_statuses"],
                violations=episode["rule_violations_by_candidate"], unresolved=episode["unresolved_by_candidate"],
                regrade_sha256=evidence["replay_receipt_sha256"],
@@ -282,7 +282,7 @@ def main(argv=None):
     summary = {"suite": assets.PUBLIC_SUITE, "ruleset": "g1", "interface": assets.CATALOG_ROUTES,
                "objective": arena.BEST_ELIGIBLE, "budget": arena.BUDGET, "pob_commit": assets.PIN,
                "profile": profile, "baseline_sha256": policy_digest,
-               "timing": "monotonic wall seconds including process startup, replay separate",
+               "timing": "monotonic wall seconds including process startup, replay separate; safety_stop rows are reported separately",
                "tasks": [{"track": track, "skill": assets.TRACKS[track], "profile": profile,
                           "baseline_sha256": policy_digest, "objective": arena.BEST_ELIGIBLE,
                           "python": sys.version.split()[0], "platform": sys.platform, "pob_commit": assets.PIN,

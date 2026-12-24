@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from jsonschema import Draft7Validator
-from poe1bench.arena_core.assets import CATALOG_ROUTES, STATEFUL_ROUTES
+from poe1bench.arena_core.assets import CATALOG_ROUTES, SAFETY_SECONDS, STATEFUL_ROUTES
 from poe1bench.arena_core.public_request import IntegerToolValidator
 from draft import Draft
 from public_tools import PublicTools, canonical_support_name, schemas as public_schemas
@@ -346,7 +346,7 @@ class Environment:
                  "instructions":PROMPT,"tools":self.tool_definitions}
         if self.g1:
             opening["editable_support_sockets"]=self.editable_sockets
-            opening["instructions"]+=(" You have 600 seconds. Read observe_task for the locked scenario. "
+            opening["instructions"]+=(f" A {SAFETY_SECONDS}-second safety stop applies. Read observe_task for the locked scenario. "
                 "Ordinary node goals and ascendancy goals belong to their respective lists. Use get_draft "
                 "to confirm saved nodes and the support order. System or provider errors and inconclusive "
                 "submissions have no comparison score.")
@@ -389,7 +389,8 @@ class Environment:
                 f"[{self.objective}] Design an endgame build from the empty passive tree with the assigned class, "
                 "level, main skill, equipment and jewels. Choose the ascendancy, passives, masteries and unlocked supports. "
                 "Your session score is the highest eligible single-target main-skill hit DPS measured by PoB "
-                "before the 600-second deadline. Meet every defense minimum and the 10-second resource check. "
+                f"within the action and evaluation budgets. The {SAFETY_SECONDS}-second safety stop is not a target "
+                "for optimization; runs that hit it are reported separately. Meet every defense minimum and the 10-second resource check. "
                 f"PhysicalMaximumHitTaken must be at least {self.floors['PhysicalMaximumHitTaken']}. "
                 "If no build qualifies, your score is zero. Ties keep the first measurement. Submission is optional. "
                 "submit_build ends the session and records a separate G1 diagnostic. "

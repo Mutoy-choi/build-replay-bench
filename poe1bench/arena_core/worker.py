@@ -10,10 +10,10 @@ import sys
 from threading import Thread
 from time import monotonic
 
-from .assets import CATALOG_ROUTES, g1_enabled, suite_identity
+from .assets import CATALOG_ROUTES, SAFETY_SECONDS, g1_enabled, suite_identity
 
 ARTIFACTS = ("candidate.xml", "native.json", "grade.json")
-WALL = 600
+WALL = SAFETY_SECONDS
 BEST_ELIGIBLE = "best-eligible-v1"
 
 
