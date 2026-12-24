@@ -20,7 +20,7 @@ def test_stage_milestones_and_repeated_failure_reasons():
     assert metrics._ledger_progress(calls, {})["stage"] == 0
     calls.extend([refused, refused])
     assert metrics._ledger_progress(calls, {}) == {
-        "stage": 0, "refusal_reasons": {"json_decode_failed": 2}, "failed_rules": {},
+        "stage": 0, "distinct_calls": 0, "refusal_reasons": {"json_decode_failed": 2}, "failed_rules": {},
     }
     for expected, event in enumerate((accepted_read, draft, ready, failed, eligible), 1):
         calls.append(event)
@@ -53,7 +53,7 @@ def test_unrecognized_refusal_code_is_not_participant_text_in_summary():
              call("<malformed>", ok=False, arguments={"problem": []}),
              call("<malformed>", ok=False, arguments={"problem": "several_actions"})]
     assert metrics._ledger_progress(calls, {}) == {
-        "stage": 0, "refusal_reasons": {"several_actions": 1, "unknown": 2}, "failed_rules": {},
+        "stage": 0, "distinct_calls": 0, "refusal_reasons": {"several_actions": 1, "unknown": 2}, "failed_rules": {},
     }
 
 
@@ -69,3 +69,8 @@ def test_failed_rules_count_distinct_native_candidates_excluding_unknowns():
              call("evaluate_build", {"cached": True, "status": "fail"})]
     progress = metrics._ledger_progress(calls, diagnostic["rule_violations_by_candidate"])
     assert progress["failed_rules"] == {"requires_Dex": 2, "requires_Str": 1}
+
+
+def test_repeating_one_call_is_visible():
+    loop = [call("plan_build", {"draft_id": "d1", "ready": False}, arguments={"goals": [1], "supports": []})] * 120
+    assert metrics._ledger_progress(loop, {})["distinct_calls"] == 1

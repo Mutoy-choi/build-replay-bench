@@ -49,9 +49,12 @@ def _ledger_progress(calls, failed_rules):
     still reach stage 4. An eligible measured verdict reaches stage 5 even
     when the final session score is zero or unavailable (e.g. a safety stop).
     Failed rules count distinct measured candidates, not repeated cache hits.
+    distinct_calls counts different accepted calls: a loop that repeats one
+    well-formed call has every reply read but a count of one.
     """
     stage = 0
     refusals = Counter()
+    distinct = set()
     for call in calls:
         name, result = call["name"], call["result"]
         if name == "<malformed>":
@@ -63,11 +66,12 @@ def _ledger_progress(calls, failed_rules):
         stage = max(stage, 1)
         if not call["ok"]:
             continue
+        distinct.add((name, json.dumps(call.get("arguments"), sort_keys=True)))
         if name in _EDIT_TOOLS and isinstance(result.get("draft_id"), str) and result["draft_id"] != "d0":
             stage = max(stage, 3 if result.get("ready") is True else 2)
         if name == "evaluate_build" and result.get("native_call") is True:
             stage = max(stage, 5 if result.get("status") == "pass" else 4)
-    return {"stage": stage, "refusal_reasons": dict(sorted(refusals.items())),
+    return {"stage": stage, "distinct_calls": len(distinct), "refusal_reasons": dict(sorted(refusals.items())),
             "failed_rules": dict(sorted(failed_rules.items()))}
 
 
@@ -137,7 +141,7 @@ def _exploration(calls, grades=None):
             "action_outcomes": dict(action_outcomes),
             "duplicate_actions": repeats.total(), "edit_errors": dict(edit_errors), "tool_errors": dict(tool_errors),
             "evaluation_statuses": dict(evaluation_statuses),
-            "duplicate_evaluations": sum(row["cached"] for row in timeline),
+            "duplicate_evaluations": action_outcomes["cached_evaluation"],
             "first_eligible": first, "evaluation_timeline": timeline,
             "best_eligible_dps": None if missing_passing_dps else best}
 
@@ -967,6 +971,7 @@ def _research_metrics(calls, exploration, official, search_details, turns=None, 
     incomplete_quality = False
     for index in range(1, len(calls) + 1):
         state["action"] = index
+        state["duplicate_evaluations"] += calls[index - 1]["result"].get("cached") is True
         if point := evaluated.get(index):
             state["evaluation_tickets"] = point["ticket"]
             if point["status"] == "pass":
@@ -978,7 +983,6 @@ def _research_metrics(calls, exploration, official, search_details, turns=None, 
                     state["best_eligible_dps_lower_bound"] = score
                 state["best_eligible_dps"] = None if incomplete_quality else state["best_eligible_dps_lower_bound"]
             state["native_evaluations"] += point["native_call"]
-            state["duplicate_evaluations"] += point["cached"]
         snapshots.append(state.copy())
 
     def checkpoint(point, index, *, reached, token_usage=None):

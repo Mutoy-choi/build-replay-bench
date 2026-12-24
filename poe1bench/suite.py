@@ -104,7 +104,8 @@ def _record(row, episode, receipt, end):
     stop = episode["termination_reason"]
     row.update(termination=stop, safety_stop=stop == "wall_limit", outcome=episode["outcome"],
                evaluation_statuses=episode["evaluation_statuses"],
-               stage=episode["stage"], refusal_reasons=episode["refusal_reasons"],
+               stage=episode["stage"], distinct_calls=episode["distinct_calls"],
+               refusal_reasons=episode["refusal_reasons"],
                failed_rules=episode["failed_rules"],
                violations=episode["rule_violations_by_candidate"], unresolved=episode["unresolved_by_candidate"],
                regrade_sha256=evidence["replay_receipt_sha256"],

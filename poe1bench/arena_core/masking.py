@@ -221,7 +221,7 @@ class View:
         if isinstance(value, list):
             if key in ID_LISTS:
                 return [self._id(i) if type(i) is int else i for i in value]
-            if key == "supports" and all(isinstance(v, str) for v in value):
+            if key in ("supports", "gems") and all(isinstance(v, str) for v in value):
                 return [self._name("support", v) for v in value]
             if key == "stat_names":
                 return [neutral_stat_id(v, self.proper) for v in value]

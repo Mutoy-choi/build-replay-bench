@@ -192,8 +192,8 @@ class Environment:
                      "masteries":mastery_edits,"gems":{"type":"array","items":gem,"maxItems":len(self.editable_sockets)}},
                     ["base_id"]))]
             functions["evaluate_build"]["description"] = (
-                "Ready draft: spend a ticket and return measured DPS, defense and legality; cached results also cost a ticket. "
-                "Known unready draft costs only an action. If its base was measured, report differences.")
+                "Ready draft: spend a ticket and return measured DPS, defense and legality. An unready draft or an already "
+                "measured build costs only an action. If its base was measured, report differences.")
         if self.stateful_routes:
             fields["base_id"] = text_field(
                 "Use current or earlier draft ID to edit it. Omitting base_id starts a separate draft from d0.")
@@ -436,7 +436,8 @@ class Environment:
                 f"Submission is optional. {REPLY_FORMAT} Use only provided tools. "
                 "observe_task shows the fixed scenario. plan_build connects targets; plan_exact_tree saves a connected tree. "
                 "Omitted base_id starts at d0. edit_build adds/removes nodes and edits mastery effects and gems together. "
-                "Known unready draft evaluation costs only an action; other evaluation requests cost a ticket. "
+                "Evaluating an unready draft or an already measured build costs only an action; other evaluation requests cost a ticket. "
+                "A draft's attributes list the gems it cannot use yet. "
                 "Only native evaluation measures DPS and defense. get_draft and list_candidates reread saved facts.")
         if self.interface != "classic":
             opening["interface"] = self.interface
@@ -462,13 +463,13 @@ class Environment:
             if not isinstance(name,str) or name not in self.validators:
                 raise ValueError("unknown tool: use one of " + ", ".join(self.validators))
             if name=="evaluate_build":
-                # Only a schema-valid reference to a known, unready draft is free.
-                # A ready cache hit and malformed/unknown requests keep the old ticket contract.
-                unready = (self.edit_routes and isinstance(args,dict)
-                           and next(self.validators[name].iter_errors(args),None) is None
-                           and args["draft_id"] in self.drafts and not self.drafts[args["draft_id"]]["ready"])
-                if not unready and self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
-                if not unready: self.used+=1
+                # A ticket pays for an engine run. A schema-valid request for a known draft
+                # that is unready or already measured is free. Malformed and unknown requests are not.
+                saved = (self.drafts.get(args["draft_id"]) if self.edit_routes and isinstance(args,dict)
+                         and next(self.validators[name].iter_errors(args),None) is None else None)
+                free = saved is not None and (not saved["ready"] or saved["fingerprint"] in self.cache)
+                if not free and self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
+                if not free: self.used+=1
             problem=next(self.validators[name].iter_errors(args),None)
             if problem: raise ValueError("invalid arguments: "+problem.message[:250])
             result=self.dispatch(name,args)
@@ -543,7 +544,7 @@ class Environment:
             paid = (bought | set(add) | set(masteries)) - remove
             reached = self._connected(old["plan"], paid)
             if (set(add) | {m["site"] for m in mastery_edits}) - reached:
-                raise ValueError("new exact edit nodes must connect to their free start")
+                raise ValueError("new exact edit nodes must connect to their free start: add the path nodes from list_next_passives too")
             # A removed connector or node may cut off old nodes and mastery sites.
             patch["exact_nodes"] = sorted(reached)
             masteries = {i:e for i,e in masteries.items() if i in reached}

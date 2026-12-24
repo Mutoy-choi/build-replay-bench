@@ -100,5 +100,5 @@ def test_bundled_policy_is_action_limited_not_elapsed_time():
     first = policy.choose()
     clock.now = 1200  # beyond the historical timer, within the safety stop
     assert policy.choose() == first
-    assert arena.BUDGET == {"actions": 120, "evaluation_tickets": 12, "seconds": 3600}
-    assert worker.WALL == 3600
+    assert arena.BUDGET == {"actions": 120, "evaluation_tickets": 12, "seconds": 10800}
+    assert worker.WALL == 10800

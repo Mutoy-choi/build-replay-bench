@@ -7,7 +7,7 @@ def ranger_draft(call):
     return call("plan_build", ascendancy="Deadeye", supports=gems)
 
 
-def test_known_unready_is_free_even_after_last_ticket(room):
+def test_tickets_pay_for_engine_runs(room):
     call = room("ranger")
     def evaluate(draft_id):
         return call.reply("evaluate_build", {"draft_id":draft_id})
@@ -25,15 +25,21 @@ def test_known_unready_is_free_even_after_last_ticket(room):
     assert fresh["result"]["native_call"]
     assert fresh["budget"]["native_evaluations"] == 1
     assert fresh["budget"]["evaluations_used"] == 3
-    for used in range(4,13):
+    def measured_again(used):
         cached = evaluate(draft)
         assert cached["result"]["cached"] and not cached["result"]["native_call"]
+        assert cached["result"]["requirements"] == fresh["result"]["requirements"]
         assert cached["budget"]["evaluations_used"] == used
         assert cached["budget"]["native_evaluations"] == 1
+    measured_again(3)
+    for _ in range(9):
+        evaluate("unknown")
+    measured_again(12)
     still_free = evaluate("d0")
     assert still_free["ok"] and still_free["result"]["status"] == "invalid"
     assert still_free["budget"]["evaluations_used"] == 12
-    exhausted = evaluate(draft)
+    swapped = call("edit_build", base_id=draft, gems=[{"socket": 1, "name": "Mana Leech"}])["draft_id"]
+    exhausted = evaluate(swapped)
     assert not exhausted["ok"] and "evaluation_budget_exhausted" in exhausted["result"]["error"]
 
 

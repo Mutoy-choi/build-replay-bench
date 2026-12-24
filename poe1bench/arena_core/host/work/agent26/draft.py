@@ -70,6 +70,8 @@ class Draft:
         Paid tree and chosen mastery text provide unconditional flat and increased
         attributes (including the one per-allocated-mastery modifier). No candidate
         calculation, defensive statistic, or damage estimate is performed.
+        An unmet requirement also lists every chosen gem that needs more than the
+        draft has.
         """
         keys = ("Str", "Dex", "Int")
         flat = dict(self.task["base_attributes"])
@@ -102,6 +104,7 @@ class Draft:
             attrs = {"Strength": "Str", "Dexterity": "Dex", "Intelligence": "Int"}
             for key in keys if targets == "Attributes" else [attrs[n] for n in names if n in attrs]:
                 increments[key] += amount
+        needs = {key: [] for key in keys}
         for slot, name in zip(self.slots, state["action"]["supports"]):
             if not isinstance(name, str) or name not in self.supports:
                 continue
@@ -109,8 +112,14 @@ class Draft:
             level = min(slot["level"], support["max_level"])
             for key, amount in support["attribute_requirements_by_base_level"][str(level)].items():
                 required[key] = max(required[key], amount)
-        return {key: {"value": max(0, floor(flat[key] * (1 + increased[key] / 100) + 0.5)),
-                      "required": required[key]} for key in keys}
+                needs[key].append((name, amount))
+        result = {}
+        for key in keys:
+            value = max(0, floor(flat[key] * (1 + increased[key] / 100) + 0.5))
+            result[key] = {"value": value, "required": required[key]}
+            if value < required[key]:
+                result[key]["gems"] = [name for name, amount in needs[key] if amount > value]
+        return result
 
     def blank(self):
         return self.plan({})

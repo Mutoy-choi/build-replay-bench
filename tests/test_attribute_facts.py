@@ -1,6 +1,8 @@
 """Attribute cards and pre-evaluation previews agree with the pinned engine."""
 import pytest
 
+from poe1bench.arena_core.masking import View
+
 
 @pytest.mark.parametrize("track", ["templar", "ranger", "shadow"])
 def test_static_attribute_preview(room, track):
@@ -33,4 +35,21 @@ def test_static_attribute_preview(room, track):
     native = {key: {"value": measured["requirements"][key]["value"],
                     "required": measured["requirements"][key].get("required", 0)}
               for key in keys}
-    assert draft["attributes"] == native
+    assert {key: {field: draft["attributes"][key][field] for field in ("value", "required")} for key in keys} == native
+
+
+@pytest.mark.parametrize("seed", [None, 5])
+def test_unmet_requirement_names_every_gem_behind_it(room, seed):
+    call = room("ranger")
+    names = ["Eclipse", "Awakened Empower", "Mana Leech", "Life Leech", "Added Fire Damage"]
+    draft = call.reply("plan_build", {"ascendancy": "Deadeye", "supports": names})
+    unmet = draft["result"]["attributes"]["Str"]
+    needs = {name: call("inspect_entry", kind="support", key=name)["attribute_requirements_by_base_level"]["1"]["Str"]
+             for name in names}
+    behind = [name for name in names if needs[name] > unmet["value"]]
+    assert unmet["required"] == max(needs.values()) and unmet["gems"] == behind and 1 < len(behind) < len(names)
+    assert all(("gems" in row) == (row["value"] < row["required"]) for row in draft["result"]["attributes"].values())
+    if seed is not None:  # The gem's name must not leak where names are hidden.
+        view = View(call.catalog(), seed)
+        shown = view.reply(draft)["result"]["attributes"]["Str"]["gems"]
+        assert shown == [view.support[name] for name in behind]

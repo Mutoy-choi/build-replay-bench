@@ -294,7 +294,7 @@ def validate_room_candidates(calls, summary, grades, natives, *, g1, hashes=None
                 raise ValueError("Unmeasured evaluation claims a measured verdict or DPS")
             continue
         label = f"Candidate {cid}"
-        if (type(cid) is not str or call.get("ok") is not True or not charged
+        if (type(cid) is not str or call.get("ok") is not True or not (charged or cached)
                 or not isinstance(call["arguments"], dict)):
             raise ValueError(f"{label} has no successful public evaluation")
         if (native_call or g1) and "draft_id" in observed and observed["draft_id"] != call["arguments"].get("draft_id"):

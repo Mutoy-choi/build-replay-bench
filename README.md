@@ -14,9 +14,9 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.3`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v7-actions`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.4`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v8-edit`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
-Each task has 120 actions and 12 evaluation tickets; the 3600-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
+Each task has 120 actions and 12 evaluation tickets. A ticket pays for an engine run: evaluating an unready draft or an already measured build costs only an action. The 10800-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
 ## Reproduce from a clean environment
 
@@ -49,7 +49,7 @@ To independently regrade an existing room, pass `--track TRACK --regrade RUN/TRA
 
 ## Explore from the current tree
 
-`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. `extend_build` adds targets to a draft and drops them again with `remove_goals` or `remove_asc_goals`, which refunds connecting nodes that nothing else needs. These changes and the reply rules below moved the interface from `routes-v3-catalog` to `routes-v6-reply`. The action-budget change then introduced `routes-v7-actions` (task v0.3). Rooms recorded under another interface are not comparable.
+`list_next_passives` lists what a saved draft can reach next, nearest first, with the points each passive costs and the connecting nodes that the planner would buy. It spends no evaluation ticket. `edit_build` adds and removes nodes, sets mastery effects and swaps gems in one call. Its reply lists the nodes gained, lost and cut off. Removing a connecting node turns a routed draft into an exact one, where new nodes must touch the tree. Every draft reply shows current and required attributes, and names each gem that the draft cannot use yet. DPS and defense appear only after an evaluation. Rooms recorded under another interface or task version are not comparable.
 
 ## Hide names to separate recall from search
 
@@ -122,6 +122,14 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Editing and attribute facts (task v0.4, `routes-v8-edit`)
+
+`edit_build` replaces `extend_build` and `set_supports`. The summary adds `stage` (0 to 5: reply read, draft
+accepted, draft ready, build measured, build eligible), `distinct_calls`, `refusal_reasons` and `failed_rules`.
+The bundled agent keeps its scores: Templar 101.644562432 (12/12), Ranger 128.0983704 (11/12) and Shadow
+190.97159375 (10/12). `examples/check_attribute_preview.py` compares the attribute preview with the engine on
+seeded random builds.
 
 ### Action-budget verification (task v0.3)
 
