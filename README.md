@@ -106,6 +106,32 @@ view. It broke a tie between ascendancies by their names. The control now takes 
 listed. On Linux with v0.2 it scores 22.45814272 (10/12) on Templar with original names and with
 name seeds 5 and 731, and 42.433719930202 (2/12) on Ranger with original names and seed 731.
 
+### Bundled keystone-retry baseline (task v0.2)
+
+`deterministic-public-v2-keystone-retry` records the Keystone type of the public
+ordinary targets it encounters. After a failed or inconclusive evaluation it first
+tries dropping one previously chosen keystone, newest remaining goal first, via
+`extend_build(remove_goals=[...])`. It does not use a node name or a score for this
+repair rule. Repeated attempts and already measured candidates are skipped. The
+legacy name-free control still drives the original policy explicitly through `Policy`.
+The evaluator, task v0.2, interface `routes-v5-remove`, engine and budgets are unchanged.
+
+| Run | Templar | Ranger | Shadow |
+| --- | ---: | ---: | ---: |
+| v1 bundled, Windows, before retry | 101.644562432 (12/12) | 0 (0/12) | 0 (0/12) |
+| v2 bundled, Windows | 101.644562432 (12/12) | 128.0983704 (11/12) | 190.97159375 (10/12) |
+| v2 bundled, Linux | 101.644562432 (12/12) | 128.0983704 (11/12) | 190.97159375 (10/12) |
+| v1 name-free control, Windows, original / anonymous seed 731 | 22.45814272 (10/12) | 42.433719930202 (2/12) | 0 (0/12) |
+
+Windows: 20 tests before the change, 23 after, no skips. Linux: 20 tests
+passed and three example subprocess imports initially failed because the package
+was not installed in that interpreter; all three passed on a source-path rerun.
+The new baseline amounts reproduced exactly across the two platforms. Each of
+these twelve room/replay pairs matched its artifacts and candidate XML bytes.
+The earlier name-free runs and v1 baseline are retained as historical controls.
+A zero means no eligible candidate, not zero measured raw DPS. These are
+one-run deterministic controls, not an LLM ranking.
+
 ### Earlier compatibility baselines
 
 | Run | Templar | Ranger | Shadow |

@@ -14,8 +14,9 @@ from threading import Event, Lock
 from time import monotonic
 
 
-MODEL = "deterministic-public-v1"
-POLICIES = {"baseline": MODEL, "multi-lineage": "deterministic-public-multi-lineage-v1"}
+MODEL = "deterministic-public-v2-keystone-retry"
+POLICIES = {"baseline": "deterministic-public-v1", "keystone-retry": MODEL,
+            "multi-lineage": "deterministic-public-multi-lineage-v1"}
 LINEAGE_LIMIT = 3
 LINEAGE_PATIENCE = 2
 BRANCH_ACTION_RESERVE = 18
@@ -172,6 +173,7 @@ class Policy:
         self.start = clock()
         self.candidates = []
         self.fingerprints = set()
+        self.keystone_targets = set()
         self.steps = self.search()
         self.next = next(self.steps)
 
@@ -183,6 +185,11 @@ class Policy:
     def observe(self, action, reply):
         self.budget = reply["budget"]
         result = reply["result"] if reply["ok"] else {}
+        if self.variant == "keystone-retry" and action["name"] == "search_passives":
+            cards = [*result.get("entries", ()),
+                     *(card for page in result.get("pages", ()) for card in page.get("entries", ()))]
+            self.keystone_targets.update(card["id"] for card in cards
+                                         if card.get("type") == "Keystone" and card.get("target_field") == "goals")
         if action["name"] == "evaluate_build" and result.get("candidate_id") and result.get("native_call"):
             self.candidates.append(result)
             self.fingerprints.add(result["fingerprint"])
@@ -264,6 +271,17 @@ class Policy:
         budget = yield tool("get_draft", draft_id=parent)
         if not budget:
             return None
+        # Try removing an explicitly chosen ordinary keystone, newest target first.
+        # This rule uses only the verdict and public node types, never a name or DPS.
+        if self.variant == "keystone-retry" and candidate["status"] in ("fail", "inconclusive"):
+            for goal in reversed(budget.get("goals", ())):
+                key = (parent, "remove_keystone", goal)
+                if goal not in self.keystone_targets or key in attempted:
+                    continue
+                attempted.add(key)
+                edit = yield tool("extend_build", base_id=parent, remove_goals=[goal])
+                if edit.get("ready") and not edit.get("matched_candidate_id"):
+                    return edit
         values = fractions(candidate)
         is_valid = candidate["status"] == "pass"
         needs_mana = any(values.get(key, 0) for key in ("opening_mana", "payments", "funding"))
@@ -523,7 +541,7 @@ class FeedbackSearch(SeededLegalSearch):
         yield self.submission()
 
 
-def serve(variant="baseline"):
+def serve(variant="keystone-retry"):
     """The isolated process consumes only its public opening and subsequent replies."""
     opening = json.loads(sys.stdin.buffer.readline())
     if variant in ("seeded-legal", "seeded-feedback"):
@@ -652,4 +670,4 @@ def _verify_policy(path, expected):
 
 
 if __name__ == "__main__":
-    serve(os.environ.get("POE_SEARCH_POLICY", "baseline"))
+    serve(os.environ.get("POE_SEARCH_POLICY", "keystone-retry"))

@@ -34,3 +34,47 @@ def test_dropping_targets_undoes_adding_them(room, track):
 
     refused = call("extend_build", base_id=draft, remove_goals=added)
     assert "error" in refused and not any(str(node) in str(refused) for node in added)
+
+
+@pytest.mark.parametrize("verdict", ["fail", "inconclusive"])
+def test_bundled_keystone_retry_uses_latest_public_target(verdict):
+    from poe1bench import search_participant as search
+
+    opening = {"interface": "routes-v5-remove", "draft_id": "d0",
+               "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
+    policy = search.Policy(opening, variant="keystone-retry")
+    # IDs are synthetic. Search results are public evidence of node type.
+    policy.steps = (lambda: (yield))()
+    next(policy.steps)
+    policy.observe(search.tool("search_passives"), {
+        "budget": opening["budget"], "done": True, "ok": True,
+        "result": {"pages": [{"entries": [
+            {"id": 17, "type": "Keystone", "target_field": "goals"},
+            {"id": 23, "type": "Notable", "target_field": "goals"},
+            {"id": 42, "type": "Keystone", "target_field": "goals"},
+        ]}]},
+    })
+    candidate = {"draft_id": "d9", "status": verdict}
+    draft = {"goals": [17, 42, 23]}
+    attempted = set()
+    edit = policy.repair(candidate, {}, attempted)
+    assert next(edit) == search.tool("get_draft", draft_id="d9")
+    assert edit.send(draft) == search.tool("extend_build", base_id="d9", remove_goals=[42])
+    assert edit.send({"ready": True, "matched_candidate_id": "c1"}) == search.tool(
+        "extend_build", base_id="d9", remove_goals=[17])
+    with pytest.raises(StopIteration) as done:
+        edit.send({"ready": True, "draft_id": "d10"})
+    assert done.value.value == {"ready": True, "draft_id": "d10"}
+    assert attempted == {("d9", "remove_keystone", 42), ("d9", "remove_keystone", 17)}
+
+
+def test_keystone_retry_does_not_remove_on_pass():
+    from poe1bench import search_participant as search
+    opening = {"interface": "routes-v5-remove", "draft_id": "d0",
+               "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
+    policy = search.Policy(opening, variant="keystone-retry")
+    policy.keystone_targets = {42}
+    edit = policy.repair({"draft_id": "d9", "status": "pass"}, {}, set())
+    assert next(edit)["name"] == "get_draft"
+    action = edit.send({"goals": [42], "points_remaining": [10]})
+    assert action["name"] == "search_passives"
