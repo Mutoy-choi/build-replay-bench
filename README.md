@@ -113,7 +113,7 @@ ordinary targets it encounters. After a failed or inconclusive evaluation it fir
 tries dropping one previously chosen keystone, newest remaining goal first, via
 `extend_build(remove_goals=[...])`. It does not use a node name or a score for this
 repair rule. Repeated attempts and already measured candidates are skipped. The
-legacy name-free control still drives the original policy explicitly through `Policy`.
+legacy name-free control still uses the original `Policy` default.
 The evaluator, task v0.2, interface `routes-v5-remove`, engine and budgets are unchanged.
 
 | Run | Templar | Ranger | Shadow |
@@ -127,7 +127,7 @@ Windows: 20 tests before the change, 23 after, no skips. Linux: 20 tests
 passed and three example subprocess imports initially failed because the package
 was not installed in that interpreter; all three passed on a source-path rerun.
 The new baseline amounts reproduced exactly across the two platforms. Each of
-these twelve room/replay pairs matched its artifacts and candidate XML bytes.
+these fifteen room/replay pairs matched its artifacts and candidate XML bytes.
 The earlier name-free runs and v1 baseline are retained as historical controls.
 A zero means no eligible candidate, not zero measured raw DPS. These are
 one-run deterministic controls, not an LLM ranking.
