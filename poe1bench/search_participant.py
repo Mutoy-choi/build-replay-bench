@@ -164,8 +164,8 @@ def targets(pages, field, cap, limit=6, forbidden=()):
 class Policy:
     def __init__(self, opening, clock=monotonic, *, variant="baseline"):
         self.interface = opening.get("interface")
-        if self.interface not in ("routes-v7-actions", "routes-v8-edit") or opening.get("draft_id") != "d0":
-            raise ValueError("Expected an empty routes-v7-actions or routes-v8-edit room")
+        if self.interface not in ("routes-v7-actions", "routes-v9-replies") or opening.get("draft_id") != "d0":
+            raise ValueError("Expected an empty routes-v7-actions or routes-v9-replies room")
         if variant not in POLICIES:
             raise ValueError("Unknown search policy variant")
         self.variant = variant
@@ -585,7 +585,7 @@ def serve(variant="keystone-retry"):
 
 class _PolicyProcess:
     """One owned child and a cancellable pipe exchange on Windows and Linux."""
-    def __init__(self, command, *, cwd, env, policy_sha256=None, model=MODEL):
+    def __init__(self, command, *, cwd, env, policy_sha256=None, model=MODEL, stderr=subprocess.DEVNULL):
         # This controller is used only by the installed parent package. The
         # isolated policy can still run this source file without the package.
         from .arena_core import worker
@@ -593,6 +593,7 @@ class _PolicyProcess:
         self.command, self.cwd, self.env = command, cwd, env
         self.policy_sha256 = policy_sha256
         self.model = model
+        self.stderr = stderr
         self.worker = worker
         self.lock = Lock()
         self.process = None
@@ -627,7 +628,7 @@ class _PolicyProcess:
                 if self.policy_sha256 is not None:
                     _verify_policy(Path(self.command[-1]), self.policy_sha256)
                 process = subprocess.Popen(self.command, cwd=self.cwd, env=self.env, stdin=subprocess.PIPE,
-                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                           stdout=subprocess.PIPE, stderr=self.stderr)
             except ValueError:
                 return "policy_digest_mismatch", None
             except OSError:

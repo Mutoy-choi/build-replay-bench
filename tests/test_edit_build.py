@@ -11,33 +11,25 @@ def test_tickets_pay_for_engine_runs(room):
     call = room("ranger")
     def evaluate(draft_id):
         return call.reply("evaluate_build", {"draft_id":draft_id})
-    blank = evaluate("d0")
-    assert blank["result"]["status"] == "invalid"
-    assert blank["budget"]["actions_used"] == 1
-    assert blank["budget"]["evaluations_used"] == 0
-    assert blank["budget"]["native_evaluations"] == 0
-    unknown = evaluate("unknown")
-    assert not unknown["ok"] and unknown["budget"]["evaluations_used"] == 1
-    invalid = call.reply("evaluate_build", {"draft_id":7})
-    assert not invalid["ok"] and invalid["budget"]["evaluations_used"] == 2
+    def nothing_measured(used, native):
+        assert evaluate("d0")["result"]["status"] == "invalid"
+        unknown, malformed = evaluate("unknown"), evaluate(7)
+        assert not unknown["ok"] and not malformed["ok"]
+        assert malformed["budget"]["evaluations_used"] == used
+        assert malformed["budget"]["native_evaluations"] == native
+    nothing_measured(0, 0)
     draft = ranger_draft(call)["draft_id"]
     fresh = evaluate(draft)
-    assert fresh["result"]["native_call"]
-    assert fresh["budget"]["native_evaluations"] == 1
-    assert fresh["budget"]["evaluations_used"] == 3
+    assert fresh["result"]["native_call"] and fresh["budget"]["evaluations_used"] == 1
     def measured_again(used):
         cached = evaluate(draft)
         assert cached["result"]["cached"] and not cached["result"]["native_call"]
         assert cached["result"]["requirements"] == fresh["result"]["requirements"]
-        assert cached["budget"]["evaluations_used"] == used
-        assert cached["budget"]["native_evaluations"] == 1
-    measured_again(3)
-    for _ in range(9):
-        evaluate("unknown")
+        assert cached["budget"]["evaluations_used"] == used and cached["budget"]["native_evaluations"] == 1
+    measured_again(1)
+    call.reply.__self__.used = 12  # As if the other tickets were spent.
     measured_again(12)
-    still_free = evaluate("d0")
-    assert still_free["ok"] and still_free["result"]["status"] == "invalid"
-    assert still_free["budget"]["evaluations_used"] == 12
+    nothing_measured(12, 1)
     swapped = call("edit_build", base_id=draft, gems=[{"socket": 1, "name": "Mana Leech"}])["draft_id"]
     exhausted = evaluate(swapped)
     assert not exhausted["ok"] and "evaluation_budget_exhausted" in exhausted["result"]["error"]

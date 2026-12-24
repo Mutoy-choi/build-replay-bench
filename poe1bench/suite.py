@@ -41,10 +41,14 @@ def _play(host, command, policy_sha256=None, *, name_seed=None, record=None):
     view = masking.View(host.names, name_seed)
     transcript = []
     replies = {"exact": 0, "repaired": 0, "refused": 0}
-    end = _exchange(host, view, view.opening(opening), command, policy_sha256, transcript, replies)
+    if record is None:
+        end = _exchange(host, view, view.opening(opening), command, policy_sha256, transcript, replies)
+    else:
+        record.mkdir(parents=True, exist_ok=True)
+        with (record / "agent-stderr.txt").open("wb") as errors:
+            end = _exchange(host, view, view.opening(opening), command, policy_sha256, transcript, replies, errors)
     text = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in transcript).encode()
     if record is not None:
-        record.mkdir(parents=True, exist_ok=True)
         (record / "participant-view.jsonl").write_bytes(text)
         assets.write(record / "name-map.json", view.mapping())
     shown = {"names": "anonymous" if view.anonymous else "original", "name_seed": name_seed,
@@ -52,7 +56,7 @@ def _play(host, command, policy_sha256=None, *, name_seed=None, record=None):
     return {**end, "replies": replies, "view": shown}
 
 
-def _exchange(host, view, event, command, policy_sha256, transcript, replies):
+def _exchange(host, view, event, command, policy_sha256, transcript, replies, errors=subprocess.DEVNULL):
     """Start a fresh trusted child. Only public JSONL crosses its pipes."""
     keep = {"SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR"}
     env = {key: value for key, value in os.environ.items() if key.upper() in keep}
@@ -60,7 +64,7 @@ def _exchange(host, view, event, command, policy_sha256, transcript, replies):
     applied = 0
     transcript.append({"to_agent": event})
     with TemporaryDirectory(prefix="poe-jsonl-") as cwd, search_participant._PolicyProcess(
-            command, cwd=cwd, env=env, policy_sha256=policy_sha256) as agent:
+            command, cwd=cwd, env=env, policy_sha256=policy_sha256, stderr=errors) as agent:
         while not event.get("done"):
             evidence = {}
             packet = (json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n").encode()
@@ -192,6 +196,9 @@ def _run(args, row, command):
             row["play_seconds"] = monotonic() - started
         row.update(seal_sha256=assets.digest(seal), runtime_sha256=assets.read(seal)["engine"]["lua_sha256"])
         row.update({"replies_" + key: count for key, count in (end.get("replies") or {}).items()})
+        row["agent_stopped"] = end.get("participant_finish") == "declared"
+        if end.get("agent_fault") not in (None, "policy_timeout") and not args.regrade:
+            print(f"{track}: the agent ended early ({end['agent_fault']}). See {root / 'agent-stderr.txt'}", file=sys.stderr)
         used = assets.read(room / "summary.json")["budget"]
         row.update(actions=used["actions_used"], evaluations=used["evaluations_used"],
                    native_evaluations=used["native_evaluations"])

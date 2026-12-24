@@ -25,7 +25,7 @@ SKILL_NAMES = (
     "Unearth", "Desecrate", "Plague Bearer", "Convocation", "Kinetic Flux", "Lifetap", "Prismatic Burst",
     "Doom Blast", "Windburst",
 )
-_SKILLS = re.compile(r"(?<![A-Za-z])(" + "|".join(map(re.escape, SKILL_NAMES)) + r")(?![A-Za-z])")
+_SKILLS = re.compile(r"(?<![A-Za-z])(" + "|".join(map(re.escape, SKILL_NAMES)) + r")(?=s?(?![A-Za-z]))")
 FIXTURE_ITEMS = (
     ("Simple Robe of the Prodigy", "Item 1"), ("Simple Robe of the Student", "Item 1"), ("Simple Robe", "Body Armour"),
     ("Onyx Amulet of the Bear", "Item 2"), ("Onyx Amulet", "Amulet"), ("Enduring Divine Mana Flask", "Item 3"),
@@ -35,7 +35,7 @@ SIMULATOR = (("Native PoB", "The native simulator"), ("PoB's", "the simulator's"
 ID_LISTS = {"goals", "asc_goals", "remove_goals", "remove_asc_goals", "before_jewels", "exact_nodes", "nodes",
             "connector_nodes", "add_nodes", "remove_nodes", "gained_nodes", "lost_nodes", "disconnected_nodes", "required_jewel_socket_ids", "required_jewel_sockets", "missing_jewels"}
 _ERROR_IDS = re.compile(r"^(unknown_exact_nodes|wrong_branch_or_free_start|unconnected_exact_nodes|mastery_site_mismatch"
-                        r"|repeated_mastery_site|target_rejected|missing_required_jewel_sockets|unknown_edit_nodes|not_allocated_edit_nodes|invalid_edit_node)(?=:)")
+                        r"|repeated_mastery_site|target_rejected|missing_required_jewel_sockets|unknown_edit_nodes|not_allocated_edit_nodes|free_start_or_wrong_ascendancy)(?=:)")
 NOTICE = (" Unique passives, gems, items, classes and skills carry arbitrary session symbols instead of names. "
           "Effect text and numbers are complete. Text search covers effects, not symbols. "
           "Use inspect_entry with an ID or symbol you have seen.")
@@ -191,10 +191,10 @@ class View:
         return self._simulator(value)
 
     def _id(self, i):
-        return i - UNKNOWN if i >= UNKNOWN else self.node[i]
+        return self.node.get(i, i - UNKNOWN)
 
     def _effect_id(self, i):
-        return i - UNKNOWN if i >= UNKNOWN else self.effect[i]
+        return self.effect.get(i, i - UNKNOWN)
 
     def _name(self, kind, name):
         if not isinstance(name, str) or not name:
@@ -205,6 +205,12 @@ class View:
         if text.startswith("invalid_mastery_effect:"):
             code, site, effect = text.split(":")
             return f"{code}:{self._id(int(site))}:{self._effect_id(int(effect))}"
+        if text.startswith("choose_a_public_ascendancy:"):
+            code, names = text.split(":", 1)
+            return f"{code}:{','.join(sorted(self._name('branch', name) for name in names.split(',')))}"
+        if text.startswith("unavailable_support_at_socket:"):
+            code, socket, name = text.split(":", 2)
+            return f"{code}:{socket}:{self._name('support', name)}"
         if text.startswith("duplicate_support:"):
             code, name = text.split(":", 1)
             return f"{code}:{self._name('support', name)}"
@@ -242,7 +248,7 @@ class View:
             return value if key in ("query", "input", "fingerprint") else self.text(value)
         if not isinstance(value, dict):
             return self._id(value) if key in ("class_start_id", "start_id") and type(value) is int else value
-        if key == "masteries":
+        if key == "masteries" and value.keys() != {"site", "effect"}:
             return {str(self._id(int(site))): self._effect_id(effect) for site, effect in value.items()}
         if key == "effects_by_base_level":
             return {level: self._stats(stats) for level, stats in value.items()}

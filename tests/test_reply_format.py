@@ -39,7 +39,7 @@ def test_a_call_without_arguments_has_none():
 
 
 @pytest.mark.parametrize("text, problem", [
-    ("", "json_decode_failed"),
+    ("", "empty_reply"),
     ("observe_task", "json_decode_failed"),
     (TEXT[:-4], "json_decode_failed"),
     ('{"name": "observe_task", "name": "submit_build"}', "json_decode_failed"),

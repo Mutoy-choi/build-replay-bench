@@ -1,0 +1,73 @@
+"""What a model reads back: the field, the reason and the way out, also when names are hidden."""
+import json
+
+import pytest
+
+from poe1bench.arena_core.masking import View, without_skill_names
+from poe1bench.arena_core.worker import read_reply
+
+
+@pytest.fixture(scope="module")
+def many():
+    return list(range(100, 145))
+
+
+def test_a_wrong_call_names_the_field_and_the_reason(room, many):
+    call = room("ranger")
+    def error(tool, **arguments):
+        reply = call.reply(tool, arguments)
+        assert not reply["ok"]
+        return reply["result"]["error"]
+    assert error("plan_build", goals=many) == "invalid arguments: goals: has 45 items, at most 24 allowed"
+    assert error("search_passives", query="x" * 300).startswith("invalid arguments: query: has 300 characters, at most ")
+    assert error("evaluate_build", draft_id=1) == "invalid arguments: draft_id: must be string, not 1"
+    assert error("plan_build", goals=[1, "2"]) == 'invalid arguments: goals[1]: must be integer, not "2"'
+    assert "'draft_id' is a required property" in error("evaluate_build")
+    assert error("get_draft", draft_id="d9") == "unknown draft id: the latest is d0"
+    assert error("edit_build", base_id="d0", add_nodes=[1]) == "unknown_edit_nodes:[1]"
+    assert "it was empty" in error("<malformed>", **read_reply('""')[0]["arguments"])
+
+
+def test_draft_errors_say_what_to_use(room):
+    call = room("ranger")
+    draft = call("plan_build", supports=["Mana Leech", "Nope"])
+    names = {row["name"] for row in call("observe_task")["ascendancies"]}
+    choice = next(e for e in draft["errors"] if e.startswith("choose_a_public_ascendancy:"))
+    assert set(choice.split(":")[1].split(",")) == names
+    # Tools number sockets from 1, and so does the message.
+    assert "unavailable_support_at_socket:2:Nope" in draft["errors"]
+
+
+def test_hidden_names_survive_every_reply(room):
+    call = room("ranger")
+    view = View(call.catalog(), 5)
+    hidden = lambda tool, arguments: view.reply(call.reply(tool, arguments))
+    mastery = call("search_passives", node_type="Mastery", ascendancy="ordinary", limit=1)["entries"][0]
+    effect = call("inspect_entry", kind="node", key=str(mastery["id"]))["mastery_options"][0]["id"]
+    draft = call("plan_build", ascendancy="Deadeye", supports=["Mana Leech", "?Nope"],
+                 masteries=[{"site": mastery["id"], "effect": effect}])
+    shown = hidden("get_draft", {"draft_id": draft["draft_id"]})["result"]
+    assert shown["masteries"] == [{"site": view.node[mastery["id"]], "effect": view.effect[effect]}]
+    assert "unavailable_support_at_socket:2:Nope" in shown["errors"]
+    names = next(e for e in hidden("get_draft", {"draft_id": "d0"})["result"]["errors"] if e.startswith("choose_a"))
+    assert "Deadeye" not in names and set(names.split(":")[1].split(",")) == set(view.branch.values())
+    # An error may quote an ID. The participant must read its own symbol, not the native ID.
+    error = hidden("edit_build", {"base_id": "d0", "remove_nodes": [mastery["id"]]})["result"]["error"]
+    assert error == f"not_allocated_edit_nodes:[{view.node[mastery['id']]}]"
+    unknown = view.action({"name": "edit_build", "arguments": {"base_id": "d0", "add_nodes": [7]}})
+    assert view.reply(call.reply(unknown["name"], unknown["arguments"]))["result"]["error"] == "unknown_edit_nodes:[7]"
+
+
+def test_changed_nodes_are_listed_once(room):
+    call = room("ranger")
+    base = call("plan_build", ascendancy="Deadeye")["draft_id"]
+    entry = call("list_next_passives", draft_id=base, ascendancy="ordinary")["entries"][0]["id"]
+    reply = call.reply("edit_build", {"base_id": base, "add_nodes": [entry]})
+    assert reply["result"]["edit"]["gained_nodes"] == [entry]
+    assert "gained_nodes" not in json.dumps(reply["state"])
+    assert "gained_nodes" not in json.dumps(call.reply("observe_task", {}))
+
+
+def test_plural_skill_names_are_hidden_too():
+    assert without_skill_names("+2 to maximum number of Summoned Mirage Archers", "X") == "+2 to maximum number of Summoned Xs"
+    assert without_skill_names("Unleashed", "X") == "Unleashed"

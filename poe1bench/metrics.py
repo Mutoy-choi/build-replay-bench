@@ -37,7 +37,7 @@ def _error_kind(message):
 
 
 # Fixed parser codes only: never expose arbitrary participant text in summaries.
-_REFUSAL_CODES = frozenset(("json_decode_failed", "several_actions", "action_name_missing",
+_REFUSAL_CODES = frozenset(("empty_reply", "json_decode_failed", "several_actions", "action_name_missing",
                             "action_fields_unexpected", "arguments_not_object"))
 
 

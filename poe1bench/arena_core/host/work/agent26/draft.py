@@ -202,7 +202,7 @@ class Draft:
             masteries[m["site"]] = m["effect"]
         asc = action["ascendancy"]
         if not isinstance(asc,str) or asc not in self.graph.asc:
-            errors.append("choose_a_public_ascendancy")
+            errors.append("choose_a_public_ascendancy:" + ",".join(sorted(self.graph.asc)))
         elif "exact_nodes" in action:
             if any(action[s] for s in ("before_jewels","goals","asc_goals")):
                 errors.append("use_exact_nodes_or_goal_routing")
@@ -218,7 +218,8 @@ class Draft:
             errors.append(f"support_count:{len(names)}_of_{len(self.slots)}")
         for i,name in enumerate(names):
             if not isinstance(name,str) or name not in self.selectable:
-                errors.append(f"unavailable_support_at_index:{i}")
+                socket = self.slots[i]["index"] if i < len(self.slots) else "extra"
+                errors.append(f"unavailable_support_at_socket:{socket}:{name}")
             elif name in names[:i]:
                 errors.append(f"duplicate_support:{name}")
             elif i < len(self.slots) and "matching_socket_quality_bonus" not in self.task:

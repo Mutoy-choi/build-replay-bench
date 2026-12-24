@@ -21,8 +21,8 @@ def test_new_task_exposes_and_enforces_the_physical_floor(room, track):
     task = call("observe_task")
     field = "PhysicalMaximumHitTaken"
 
-    assert opening["version"] == f"poe1-synthetic-3.30-v0.4-{track}-g1"
-    assert opening["interface"] == "routes-v8-edit"
+    assert opening["version"] == f"poe1-synthetic-3.30-v0.5-{track}-g1"
+    assert opening["interface"] == "routes-v9-replies"
     assert f"{field} must be at least 1500." in opening["instructions"]
     assert "10800-second safety stop" in opening["instructions"]
     assert task["defense_floors"][field] == 1500

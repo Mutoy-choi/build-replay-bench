@@ -229,6 +229,8 @@ def read_reply(text):
             text = json.loads(text).strip()
         except ValueError:
             pass
+    if not text.strip():
+        return {"name": "<malformed>", "arguments": {"problem": "empty_reply"}}, "refused"
     action, failure = decode_action_with_failure(text)
     if failure is None and isinstance(action["arguments"], dict):
         return action, "exact"

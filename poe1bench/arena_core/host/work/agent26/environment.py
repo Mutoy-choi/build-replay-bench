@@ -24,12 +24,28 @@ def write(path,data): path.write_text(json.dumps(data,ensure_ascii=False,indent=
 REPLY_FORMAT = ('Answer with exactly one JSON object and nothing else, for example '
                 '{"name": "observe_task", "arguments": {}}. A tool\'s own fields go inside "arguments".')
 REPLY_PROBLEMS = {
+    "empty_reply": "it was empty",
     "json_decode_failed": "it holds no complete JSON object",
     "several_actions": "it holds more than one JSON object",
     "action_name_missing": "it names no tool",
     "action_fields_unexpected": 'it has fields outside "arguments"',
     "arguments_not_object": '"arguments" is not a JSON object',
 }
+def argument_problem(problem):
+    """Say which field is wrong and why. The quoted value is cut, never the reason."""
+    where = "".join(f"[{part}]" if isinstance(part,int) else f".{part}" for part in problem.absolute_path).lstrip(".")
+    kind, limit, value = problem.validator, problem.validator_value, problem.instance
+    if kind in ("maxItems","minItems"):
+        reason = f"has {len(value)} items, {'at most' if kind == 'maxItems' else 'at least'} {limit} allowed"
+    elif kind in ("maxLength","minLength"):
+        reason = f"has {len(value)} characters, {'at most' if kind == 'maxLength' else 'at least'} {limit} allowed"
+    elif kind == "type":
+        reason = f"must be {limit}, not {json.dumps(value)[:60]}"
+    else:
+        reason = problem.message[:300]
+    return f"invalid arguments: {where + ': ' if where else ''}{reason}"
+
+
 def obj(props,required=()):
     return {"type":"object","properties":props,"required":list(required),"additionalProperties":False}
 def text_field(description): return {"type":"string","description":description}
@@ -186,14 +202,14 @@ class Environment:
             mastery_edits = {**fields["masteries"], "maxItems":24,
                              "description":"Update effects by site. Remove mastery sites with remove_nodes."}
             self.tool_definitions += [fn(
-                "edit_build", "Edit a saved routed or exact draft. Add/remove nodes, update masteries, and assign gems by socket. "
+                "edit_build", "Edit a saved routed or exact draft whose ascendancy plan_build or plan_exact_tree has set. Add/remove nodes, update masteries, and assign gems by socket. "
                 "Routed targets reconnect; removing a routed connector switches to exact mode. In exact mode unreachable nodes are dropped.",
                 obj({"base_id":fields["base_id"],"add_nodes":edit_nodes,"remove_nodes":edit_nodes,
                      "masteries":mastery_edits,"gems":{"type":"array","items":gem,"maxItems":len(self.editable_sockets)}},
                     ["base_id"]))]
             functions["evaluate_build"]["description"] = (
-                "Ready draft: spend a ticket and return measured DPS, defense and legality. An unready draft or an already "
-                "measured build costs only an action. If its base was measured, report differences.")
+                "Ready draft: spend a ticket and return measured DPS, defense and legality. Any request that runs no "
+                "measurement costs only an action. If its base was measured, report differences.")
         if self.stateful_routes:
             fields["base_id"] = text_field(
                 "Use current or earlier draft ID to edit it. Omitting base_id starts a separate draft from d0.")
@@ -250,7 +266,7 @@ class Environment:
         """The routing frontier of one draft. Paths are the ones the target planner itself would attach."""
         key = args["draft_id"]
         if key not in self.drafts:
-            raise ValueError("unknown draft id")
+            raise ValueError(self.unknown_draft())
         plan, graph, nodes = self.drafts[key]["plan"], self.drafter.graph, self.public.nodes
         chosen, lane = plan["ascendancy"], args.get("ascendancy")
         if lane not in (None, "ordinary", chosen):
@@ -324,7 +340,12 @@ class Environment:
 
     def live_state(self):
         latest_draft = next(reversed(self.drafts))
-        return {"draft":self.draft_view(latest_draft),
+        draft = self.draft_view(latest_draft)
+        if self.edit_routes and draft["edit"]:
+            # The edit reply lists changed nodes once. Repeating them in every later reply fills the window.
+            draft["edit"] = {key:value for key,value in draft["edit"].items()
+                             if key not in ("gained_nodes","lost_nodes","disconnected_nodes")}
+        return {"draft":draft,
                 "candidates":[self.candidate_view(candidate) for candidate in self.candidates.values()]}
 
     @staticmethod
@@ -436,7 +457,7 @@ class Environment:
                 f"Submission is optional. {REPLY_FORMAT} Use only provided tools. "
                 "observe_task shows the fixed scenario. plan_build connects targets; plan_exact_tree saves a connected tree. "
                 "Omitted base_id starts at d0. edit_build adds/removes nodes and edits mastery effects and gems together. "
-                "Evaluating an unready draft or an already measured build costs only an action; other evaluation requests cost a ticket. "
+                "A ticket is spent only when a ready, unmeasured build is measured. "
                 "A draft's attributes list the gems it cannot use yet. "
                 "Only native evaluation measures DPS and defense. get_draft and list_candidates reread saved facts.")
         if self.interface != "classic":
@@ -463,15 +484,15 @@ class Environment:
             if not isinstance(name,str) or name not in self.validators:
                 raise ValueError("unknown tool: use one of " + ", ".join(self.validators))
             if name=="evaluate_build":
-                # A ticket pays for an engine run. A schema-valid request for a known draft
-                # that is unready or already measured is free. Malformed and unknown requests are not.
-                saved = (self.drafts.get(args["draft_id"]) if self.edit_routes and isinstance(args,dict)
+                # A ticket pays for an engine run: a known, ready draft that has not been measured.
+                saved = (self.drafts.get(args["draft_id"]) if isinstance(args,dict)
                          and next(self.validators[name].iter_errors(args),None) is None else None)
-                free = saved is not None and (not saved["ready"] or saved["fingerprint"] in self.cache)
-                if not free and self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
-                if not free: self.used+=1
+                runs = (saved is not None and saved["ready"] and saved["fingerprint"] not in self.cache
+                        if self.edit_routes else True)
+                if runs and self.used>=EVAL_LIMIT: raise ValueError("evaluation_budget_exhausted")
+                if runs: self.used+=1
             problem=next(self.validators[name].iter_errors(args),None)
-            if problem: raise ValueError("invalid arguments: "+problem.message[:250])
+            if problem: raise ValueError(argument_problem(problem))
             result=self.dispatch(name,args)
         except (ValueError,KeyError,TypeError) as exc:
             ok=False; result={"error":str(exc)[:450]}
@@ -505,10 +526,13 @@ class Environment:
                     pending.append(other)
         return paid & reachable
 
+    def unknown_draft(self):
+        return f"unknown draft id: the latest is {next(reversed(self.drafts))}"
+
     def edit_build(self, args):
         parent = args["base_id"]
         if parent not in self.drafts:
-            raise ValueError("unknown draft id")
+            raise ValueError(self.unknown_draft())
         old = self.drafts[parent]
         action = old["action"]
         graph = self.drafter.graph
@@ -519,19 +543,19 @@ class Environment:
         if set(add) & remove:
             raise ValueError("nodes cannot be added and removed in one edit")
         if set(add) - graph.nodes.keys():
-            raise ValueError("unknown_edit_nodes")
+            raise ValueError(f"unknown_edit_nodes:{sorted(set(add) - graph.nodes.keys())}")
         if remove - bought:
             # Routed goals may be rejected/incomplete; permit removing those targets too.
             targets = set(action["goals"] + action["before_jewels"] + action["asc_goals"])
-            if remove - bought - targets:
-                raise ValueError("not_allocated_edit_nodes")
+            if missing := remove - bought - targets:
+                raise ValueError(f"not_allocated_edit_nodes:{sorted(missing)}")
         if len({m["site"] for m in mastery_edits}) != len(mastery_edits):
             raise ValueError("repeated mastery site in edit")
         if remove & {m["site"] for m in mastery_edits}:
             raise ValueError("mastery site cannot be edited and removed together")
-        if any(graph.nodes[i]["type"] in ("ClassStart", "AscendClassStart") or
-               graph.nodes[i].get("ascendancy") not in (None, old["plan"]["ascendancy"]) for i in add):
-            raise ValueError("invalid_edit_node: free start or wrong ascendancy")
+        if wrong := sorted(i for i in add if graph.nodes[i]["type"] in ("ClassStart", "AscendClassStart") or
+                           graph.nodes[i].get("ascendancy") not in (None, old["plan"]["ascendancy"])):
+            raise ValueError(f"free_start_or_wrong_ascendancy:{wrong}")
         masteries = {m["site"]:m["effect"] for m in action["masteries"] if m["site"] not in remove}
         masteries.update((m["site"],m["effect"]) for m in mastery_edits)
         for site in masteries:
@@ -608,7 +632,7 @@ class Environment:
             parent = args["base_id"]
             old = self.drafts.get(parent)
             if old is None:
-                raise ValueError("unknown draft id")
+                raise ValueError(self.unknown_draft())
             edits = {gem["socket"]:gem["name"] for gem in args["gems"]}
             if len(edits) != len(args["gems"]):
                 raise ValueError("A physical socket can be assigned only once")
@@ -629,7 +653,7 @@ class Environment:
                 if filters["kind"] != "node" or "near" in filters or "max_hops" in filters:
                     raise ValueError("draft_id is a node search origin and replaces near and max_hops")
                 if parent not in self.drafts:
-                    raise ValueError("unknown draft id")
+                    raise ValueError(self.unknown_draft())
                 distances = self.draft_distances(parent)
                 match_names = filters.pop("match_names",True)
                 return self.public.search(filters, paid_distances=distances, max_added_points=max_points,
@@ -645,7 +669,7 @@ class Environment:
             return {"candidates":[self.candidate_view(candidate) for candidate in self.candidates.values()]}
         if name=="plan_build":
             parent=args.get("base_id","d0")
-            if parent not in self.drafts: raise ValueError("unknown draft id")
+            if parent not in self.drafts: raise ValueError(self.unknown_draft())
             patch={k:v for k,v in args.items() if k!="base_id"}
             action=copy.deepcopy(self.drafts[parent]["action"]) if parent!="d0" else {}
             for field in ("goals","asc_goals"):
@@ -710,7 +734,7 @@ class Environment:
                     "routing":state.get("routing",{}),"fingerprint":state.get("fingerprint")}
         if name=="get_draft":
             key=args["draft_id"]
-            if key not in self.drafts: raise ValueError("unknown draft id")
+            if key not in self.drafts: raise ValueError(self.unknown_draft())
             if self.g2 and args.get("compact",self.routes):
                 draft = self.drafts[key]
                 return {**self.draft_view(key), "errors":self.compact_edit_errors(draft["errors"]) if self.routes else draft["errors"],
@@ -719,7 +743,7 @@ class Environment:
             return {"draft_id":key,**self.drafts[key], **({"attributes":self.drafter.attributes(self.drafts[key])} if self.edit_routes else {})}
         if name=="evaluate_build":
             key=args["draft_id"]
-            if key not in self.drafts: raise ValueError("unknown draft id")
+            if key not in self.drafts: raise ValueError(self.unknown_draft())
             state=self.drafts[key]
             if not state["ready"]: return {"status":"invalid","candidate_id":None,"errors":state["errors"],"native_call":False}
             fp=state["fingerprint"]

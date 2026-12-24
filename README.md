@@ -14,9 +14,9 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.4`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v8-edit`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.5`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v9-replies`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
-Each task has 120 actions and 12 evaluation tickets. A ticket pays for an engine run: evaluating an unready draft or an already measured build costs only an action. The 10800-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
+Each task has 120 actions and 12 evaluation tickets. A ticket pays for an engine run. An evaluation request that measures nothing (an unready draft, an already measured build or a wrong ID) costs only an action. The 10800-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
 ## Reproduce from a clean environment
 
@@ -79,37 +79,41 @@ To forward a model's text unchanged, print it as one JSON string per line. Raw t
 for a loopback llama-server with the OpenAI-compatible chat and tokenization
 endpoints. It uses the opening's public tool schemas. Choose `--mode tools`
 for native tool calling, `--mode schema` for server JSON-schema constrained
-answers, or `--mode raw` only when neither is offered. The connector sends
-one completion request per turn, with no silent retry or mode fallback.
+answers, or `--mode raw` only when neither is offered. There is no mode fallback.
 In schema mode the server limits each reply to one public tool and that tool's own
 arguments, so list lengths are capped and the JSON can close. The connector never
-corrects or invents tool fields. A raw answer is sent as one JSON
-string per line so the shared host parser can classify it as exact, repaired
-or refused. Explicit JSON null declares a voluntary stop.
+corrects or invents tool fields. Every answer goes to the host as one JSON string per
+line, and the shared parser classifies it as exact, repaired or refused. Only raw and
+tools mode can end a run with JSON null. In schema mode `submit_build` ends it.
 
 For reasoning models, start llama-server with `--reasoning-format deepseek
---reasoning-budget 1024` and pass `--thinking-tokens 1024 --answer-tokens
-1024`. For nonreasoning models use `--reasoning off --thinking-tokens 0`.
-The server caps thinking independently and receives a total completion bound
-equal to the sum; the connector keeps thoughts out of the pipe. A final
-answer above its own retokenized answer cap is sent as an empty reply, so it costs
-one action and the run goes on. The log keeps the full text.
-Retokenized counts are diagnostics; record the server usage separately. Use
-an input limit below the server context size minus that completion bound.
-When the conversation passes `--context-input-limit`, the connector drops the
-oldest complete turns until `--context-keep` tokens remain (70% of the limit by
-default). Cutting a little on every turn would make the server read the kept
-turns again each time.
+--reasoning-budget 1024` and pass `--thinking-tokens 1024`. For nonreasoning models
+use `--reasoning off --thinking-tokens 0`. One turn needs `--context-input-limit` +
+`--thinking-tokens` + `--answer-tokens` tokens in a server slot. The defaults fit a
+slot of 16384 tokens, and the connector stops before the first action if the server
+reports a smaller one.
+
+- Long conversations: past `--context-input-limit`, the connector drops the oldest
+  complete turns until `--context-keep` tokens remain (70% of the limit by default).
+  Cutting a little on every turn would make the server read the kept turns again each
+  time. The newest result is never dropped. If it cannot fit, the model is told so.
+- Server trouble: a request that brought no answer (connection lost, timeout, HTTP
+  503) is sent again unchanged after 2, 10, 60, 180 and 300 seconds. An answer that
+  the server fails to return twice (HTTP 500) costs one action. Three such turns in a
+  row, or a refused request, end the run. Each failure is in the log under
+  `request_failures`.
+
 No API key, private endpoint, model weights or remote service is needed.
 
 ```bash
-build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./pob-runtime --track ranger --out ./local-run --agent-id local-model --agent /absolute/path/to/python -I -S -B /absolute/path/to/examples/local_chat_connector.py --server http://127.0.0.1:58741 --model local-model --mode schema --thinking-tokens 1024 --answer-tokens 1024 --log /absolute/private/path/local-usage.jsonl
+build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./pob-runtime --track ranger --out ./local-run --agent-id local-model --agent /absolute/path/to/python -I -S -B /absolute/path/to/examples/local_chat_connector.py --server http://127.0.0.1:58741 --model local-model --mode schema --thinking-tokens 1024 --log /absolute/private/path/local-usage.jsonl
 ```
 
 The fresh connector log is local only. It contains mode, bounded turn settings,
 answer text, server finish reason, server token usage and timings, separately retokenized
-thought/answer counts, elapsed time, and any failure. Keep it and the room
-transcript off GitHub. The server's separate reasoning field and recognised thought blocks are neither forwarded nor stored by the connector.
+thought/answer counts, elapsed time, and any failure. A second track gets its own
+numbered log. What the agent printed to stderr is in `TRACK/agent-stderr.txt`. Keep
+these files and the room transcript off GitHub. The server's separate reasoning field and recognised thought blocks are neither forwarded nor stored by the connector.
 
 ### Local JSONL smoke example
 
@@ -122,6 +126,18 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Clear replies (task v0.5, `routes-v9-replies`)
+
+An audit of the path between model and judge changed what a model reads back. The judge, engine, budgets and
+floors stay the same, and so do the bundled scores.
+
+- A wrong call names the field and the reason. Long lists used to push the reason out of the message.
+- Gem errors give the socket number that the tools use and the rejected name. They used to count from 0.
+- An unknown draft, node or ascendancy error says what is wrong or which names are valid.
+- Changed nodes appear once, in the edit reply, and no longer in the state of every later reply.
+- The summary adds `agent_stopped`: true when the agent ended the run itself.
+- With hidden names, reading a draft that has masteries used to stop the run, and plural skill names were visible.
 
 ### Editing and attribute facts (task v0.4, `routes-v8-edit`)
 

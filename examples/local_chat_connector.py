@@ -4,19 +4,34 @@ No benchmark logic, model credentials or data files are used. The caller selects
 the server capability explicitly. Start a reasoning-capable llama-server with
 --reasoning-format deepseek --reasoning-budget N and set --thinking-tokens N
 here. For servers without reasoning use zero. All requests, including failures,
-are accounted for; the connector never retries a completion.
+are logged. A request that brought no answer is sent again unchanged; an answer
+is never asked for twice.
 """
 import argparse
 import json
 from pathlib import Path
 import sys
-from time import monotonic
+from http.client import HTTPException
+from time import monotonic, sleep
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
+
+RETRY_SECONDS = (2, 10, 60, 180, 300)  # Waits after a request that brought no answer: a restart can take minutes.
+OPENER = build_opener(ProxyHandler({}))  # The server is on this machine: never use a system proxy.
+
+
+class NoAnswer(Exception):
+    """The server failed on one completion while it still answers other requests."""
 
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def clean(value):
+    """Replace lone surrogates, which no later JSON or UTF-8 step accepts."""
+    return json.loads(encode(value).encode("utf-8", "replace"))
 
 
 def bounded(schema):
@@ -32,9 +47,10 @@ def bounded(schema):
 
 
 def action_schema(tools):
-    """One branch per public tool with that tool's own arguments, plus null to stop.
+    """One branch per public tool with that tool's own arguments.
 
     With free-form arguments the server lets a model repeat list items until the token limit cuts the JSON.
+    There is no null branch: a single token could end the run by accident. submit_build ends it on purpose.
     The host still validates every call.
     """
     return {"anyOf": [
@@ -42,7 +58,7 @@ def action_schema(tools):
          "properties": {"name": {"type": "string", "enum": [tool["function"]["name"]]},
                         "arguments": bounded(tool["function"]["parameters"])},
          "required": ["name", "arguments"], "additionalProperties": False}
-        for tool in tools] + [{"type": "null"}]}
+        for tool in tools]}
 
 
 def split_thought(message):
@@ -75,8 +91,18 @@ def reply_frame(message):
 
 
 def frame_text(raw):
-    """Deliberate wire null stops the run; every other answer is one JSON string."""
-    return "null" if raw.strip() == "null" else encode(raw)
+    """Deliberate wire null stops the run; every other answer is one ASCII JSON string."""
+    return "null" if raw.strip() == "null" else json.dumps(raw)
+
+
+def free_path(path):
+    """A suite of several tracks starts this command once per track. Never overwrite an earlier log."""
+    path, number = Path(path), 1
+    candidate = path
+    while candidate.exists():
+        number += 1
+        candidate = path.with_name(f"{path.stem}-{number}{path.suffix}")
+    return candidate
 
 
 class Connector:
@@ -84,9 +110,9 @@ class Connector:
         self.args = args
         self.history = []
         self.turn = 0
-        self.log = Path(args.log)
+        self.failed_turns = 0
+        self.log = free_path(args.log)
         self.log.parent.mkdir(parents=True, exist_ok=True)
-        # A repeated run must use a fresh log.
         with self.log.open("x", encoding="utf-8"):
             pass
 
@@ -94,25 +120,53 @@ class Connector:
         with self.log.open("a", encoding="utf-8") as stream:
             stream.write(encode(row) + "\n")
 
-    def post(self, endpoint, data):
+    def post(self, endpoint, data=None):
         request = Request(self.args.server.rstrip("/") + endpoint,
-                          data=encode(data).encode("utf-8"),
-                          headers={"Content-Type": "application/json"}, method="POST")
-        with urlopen(request, timeout=self.args.request_timeout) as response:
+                          data=None if data is None else encode(data).encode("utf-8"),
+                          headers={"Content-Type": "application/json"}, method="GET" if data is None else "POST")
+        with OPENER.open(request, timeout=self.args.request_timeout) as response:
             return json.load(response)
 
+    def ask(self, endpoint, data, failures):
+        """Send a request again only while it has brought no answer. Every failure is logged."""
+        for wait in (*RETRY_SECONDS, None):
+            try:
+                return self.post(endpoint, data)
+            except (OSError, HTTPException, ValueError) as exc:  # HTTPError and timeouts are OSErrors.
+                code = exc.code if isinstance(exc, HTTPError) else None
+                failures.append({"error": type(exc).__name__, "code": code, "detail": self.detail(exc)})
+                if code is not None and code < 500 and code != 429:
+                    raise ValueError(f"The server refused the request: {failures[-1]['detail']}") from exc
+                if code == 500 and len(failures) > 1:
+                    # The same request fails again: the server cannot parse this answer.
+                    raise NoAnswer(failures[-1]["detail"]) from exc
+                if wait is None:
+                    raise
+                sleep(wait)
+
+    @staticmethod
+    def detail(exc):
+        try:
+            return (exc.read().decode("utf-8", "replace") if isinstance(exc, HTTPError) else str(exc))[:300]
+        except OSError:
+            return str(exc)[:300]
+
     def count_tokens(self, text):
-        if not text:
-            return 0
-        return len(self.post("/tokenize", {"content": text, "add_special": False})["tokens"])
+        """A diagnostic. It must never cost an answer that has already arrived."""
+        try:
+            return len(self.post("/tokenize", {"content": text, "add_special": False})["tokens"]) if text else 0
+        except (OSError, HTTPException, ValueError):
+            return None
 
     def opening(self, opening):
         self.tools = opening["tools"]
+        server = self.server_facts()
         instruction = (
             "You are a participant in a local build-design benchmark. Use only the public tools. "
             "Make exactly one tool call per reply; each tool argument belongs inside arguments. "
-            "Use a JSON object with name and arguments, or JSON null to terminate when not using "
-            "native tool calls. Native tool-calling mode should produce exactly one tool call. "
+            + {"schema": "Use a JSON object with name and arguments. ",
+               "raw": "Use a JSON object with name and arguments, or JSON null to end the run. ",
+               "tools": "Use one native tool call. "}[self.args.mode] +
             "Read every result; do not guess IDs. Maximize the best eligible DPS within the rules. "
             "No explanation outside the single call."
         )
@@ -125,8 +179,54 @@ class Connector:
                      "max_completion_tokens": self.args.thinking_tokens + self.args.answer_tokens,
                      "context_input_limit": self.args.context_input_limit,
                      "context_keep": self.args.context_keep,
-                     "temperature": self.args.temperature, "seed": self.args.seed,
+                     "temperature": self.args.temperature, "seed": self.args.seed, "server": server,
                      "server_contract": "llama-server reasoning-budget must match thinking_tokens"})
+
+    def server_facts(self):
+        """Fail before the first action if the server's window cannot hold a full turn."""
+        try:
+            facts = self.post("/props")
+        except (HTTPError, ValueError):
+            return None  # This server does not describe itself.
+        except (OSError, HTTPException) as exc:
+            raise SystemExit(f"No server answers at {self.args.server}: {exc}") from None
+        window = (facts.get("default_generation_settings") or {}).get("n_ctx")
+        needed = self.args.context_input_limit + self.args.thinking_tokens + self.args.answer_tokens
+        if type(window) is int and window < needed:
+            raise SystemExit(f"The server gives each slot {window} tokens, but a turn needs {needed}: "
+                             "--context-input-limit + --thinking-tokens + --answer-tokens.")
+        return {"n_ctx": window, "slots": facts.get("total_slots"), "build": facts.get("build_info"),
+                "model": Path(str(facts.get("model_path") or "")).name}
+
+    def fit(self, failures):
+        """Drop whole old turns until the request fits. The newest result always stays visible."""
+        limit, target, dropped = self.args.context_input_limit, self.args.context_input_limit, 0
+        while True:
+            body = self.body()
+            count = self.ask("/v1/chat/completions/input_tokens", body, failures)["input_tokens"]
+            if count <= target or (len(self.history) <= 1 and count <= limit):
+                return body, count, dropped
+            if len(self.history) > 1:
+                # A full window is cut to context_keep in one go: every cut makes the
+                # server read all later turns again, so cutting each turn is slow.
+                target = self.args.context_keep
+                self.history.pop(0)
+                dropped += 1
+            elif not (self.history and self.shorten(self.history[0], count)):
+                raise ValueError("context_limit_pre_send")
+
+    @staticmethod
+    def shorten(group, count):
+        """Replace a result that cannot fit by a note, so that the model does not wait for it in vain."""
+        event = json.loads(group[-1]["content"])
+        if "note" in event or "result" not in event:
+            return False
+        event = {key: value for key, value in event.items() if key != "result"}
+        event["note"] = (f"The result does not fit in your context ({count} tokens with it). "
+                         "Ask for less, for example with a smaller limit.")
+        for message in group[1:]:
+            message["content"] = encode(event)
+        return True
 
     def body(self):
         result = {"model": self.args.model,
@@ -145,58 +245,52 @@ class Connector:
     def next_reply(self):
         self.turn += 1
         started = monotonic()
-        dropped = 0
+        failures = []
         row = {"event": "turn", "turn": self.turn, "mode": self.args.mode}
         try:
-            # Public history is dropped in complete turns, never by removing a
-            # tool result alone. This is context counting, not a model retry.
-            # A full window is cut to context_keep in one go: every cut makes the
-            # server read all later turns again, so cutting each turn is slow.
-            target = self.args.context_input_limit
-            while True:
-                body = self.body()
-                count = self.post("/v1/chat/completions/input_tokens", body)["input_tokens"]
-                if count <= target or (not self.history and count <= self.args.context_input_limit):
-                    break
-                if not self.history:
-                    raise ValueError("context_limit_pre_send")
-                target = self.args.context_keep
-                self.history.pop(0)
-                dropped += 1
+            body, count, dropped = self.fit(failures)
             row.update(counted_input=count, dropped_turns=dropped)
-            response = self.post("/v1/chat/completions", body)
+            try:
+                response = clean(self.ask("/v1/chat/completions", body, failures))
+                self.failed_turns = 0
+            except NoAnswer:
+                # One answer that the server cannot return costs one action, not the run.
+                self.failed_turns += 1
+                if self.failed_turns >= 3:
+                    raise
+                response = {"choices": [{"message": {"content": ""}, "finish_reason": "server_error"}]}
             choice = response["choices"][0]
             message = choice["message"]
+            finish = choice.get("finish_reason")
             # llama-server's own split: tokens reused, read and written, with milliseconds.
-            row.update(usage=response.get("usage"), finish_reason=choice.get("finish_reason"),
-                       timings=response.get("timings"))
+            row.update(usage=response.get("usage"), finish_reason=finish, timings=response.get("timings"))
             raw, thought, problem = reply_frame(message)
             row["raw_answer"] = raw
             # Retokenized counts are separate diagnostics, not necessarily the
             # server's exact accounting (template tokens may also be charged).
             row["reasoning_tokens_retokenized"] = self.count_tokens(thought)
             row["answer_tokens_retokenized"] = self.count_tokens(raw)
-            if choice.get("finish_reason") == "length":
-                problem = problem or "cut_at_token_limit"
-            if row["reasoning_tokens_retokenized"] > self.args.thinking_tokens + 8:
+            problem = {"server_error": "server_error", "length": "cut_at_token_limit"}.get(finish, problem)
+            if not problem and not raw.strip():
+                problem = "empty_answer"
+            if (row["reasoning_tokens_retokenized"] or 0) > self.args.thinking_tokens + 8:
                 # A small tolerated re-tokenization discrepancy accounts for
                 # template end tokens. The actual server budget is independent.
                 row["reasoning_budget_warning"] = True
-            if row["answer_tokens_retokenized"] > self.args.answer_tokens:
-                # A total max_tokens limit alone permits unused thought budget
-                # to spill into the answer. Send an empty reply, which the host
-                # refuses: a long answer costs one action, not the whole run.
-                problem, raw = "answer_token_limit", ""
+            if (row["answer_tokens_retokenized"] or 0) > self.args.answer_tokens:
+                # Unused thought budget can spill into the answer. A complete call is still a call.
+                row["answer_budget_warning"] = True
             if problem:
                 row["problem"] = problem
-            row["elapsed_seconds"] = round(monotonic() - started, 6)
-            self.record(row)
             return raw, message
         except Exception as exc:
-            row.update(error=type(exc).__name__, error_detail=str(exc)[:300],
-                       elapsed_seconds=round(monotonic() - started, 6), dropped_turns=dropped)
-            self.record(row)
+            row.update(error=type(exc).__name__, error_detail=str(exc)[:300])
             raise
+        finally:
+            if failures:
+                row["request_failures"] = failures
+            row["elapsed_seconds"] = round(monotonic() - started, 6)
+            self.record(row)
 
     def feedback(self, raw, message, event):
         calls = message.get("tool_calls")
@@ -217,15 +311,15 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True, help="Loopback http://127.0.0.1:PORT")
     parser.add_argument("--model", required=True)
-    parser.add_argument("--log", required=True, help="Fresh local JSONL file; never commit")
+    parser.add_argument("--log", required=True, help="Absolute path of a local JSONL file; an existing file gets a numbered neighbour. Never commit it")
     parser.add_argument("--mode", choices=("tools", "schema", "raw"), required=True,
                         help="Choose the server's documented capability; no automatic fallback")
     parser.add_argument("--thinking-tokens", type=int, default=0)
-    parser.add_argument("--answer-tokens", type=int, default=1024)
-    parser.add_argument("--context-input-limit", type=int, default=14000)
+    parser.add_argument("--answer-tokens", type=int, default=1536)
+    parser.add_argument("--context-input-limit", type=int, default=13800)
     parser.add_argument("--context-keep", type=int,
                         help="Input tokens left after a full window is cut (default: 70%% of the limit)")
-    parser.add_argument("--request-timeout", type=float, default=180)
+    parser.add_argument("--request-timeout", type=float, default=900)
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=1729)
     args = parser.parse_args(argv)
@@ -237,6 +331,8 @@ def parse_args(argv=None):
     if (args.thinking_tokens < 0 or args.answer_tokens < 1
             or args.context_input_limit < 1 or args.request_timeout <= 0):
         parser.error("Token limits and timeout must be positive (thinking may be zero)")
+    if not Path(args.log).is_absolute():
+        parser.error("--log must be an absolute path: the suite runs agents in a temporary folder")
     if args.context_keep is None:
         args.context_keep = args.context_input_limit * 7 // 10
     if not 1 <= args.context_keep <= args.context_input_limit:
@@ -247,14 +343,17 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     connector = Connector(args)
-    opening = json.loads(sys.stdin.readline())
-    connector.opening(opening)
+    # Bytes, because the text encoding of the standard pipes depends on the system.
+    receive, send = sys.stdin.buffer, sys.stdout.buffer
+    connector.opening(json.loads(receive.readline()))
     while True:
         raw, message = connector.next_reply()
-        print(frame_text(raw), flush=True)
-        if raw.strip() == "null":
+        frame = frame_text(raw)
+        send.write(frame.encode("ascii") + b"\n")
+        send.flush()
+        if frame == "null":
             break
-        line = sys.stdin.readline()
+        line = receive.readline()
         if not line:
             break
         event = json.loads(line)
