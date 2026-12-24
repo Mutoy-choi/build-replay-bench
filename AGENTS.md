@@ -33,13 +33,14 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 | Bundled, task v0.1 | 101.644562432 | 135.57864471375 | No eligible build |
 | Bundled v1, task v0.2 (historical) | 101.644562432 | No eligible build | No eligible build |
 | Bundled v2 keystone retry, task v0.2 | 101.644562432 (12/12) | 128.0983704 (11/12) | 190.97159375 (10/12) |
+| Bundled v2, task v0.3 safety-stop control | 101.644562432 (12/12) | 128.0983704 (11/12) | 190.97159375 (10/12) |
 | `examples/name_free_control.py`, both name modes | 22.45814272 | 42.433719930202 | No eligible build |
 
 Neither zero means a hard track. On Shadow the bundled agent takes a keystone (56075) that the judge cannot measure. On Ranger under v0.2 it takes one that sets life to 1. It then adds defense nodes and swaps gems for 11 more evaluations without ever dropping the keystone.
 
 ## Next work, in order
 
-Finish one item, push it and hand it over before you start the next. Done so far: the physical floor of 1500 (task v0.2), target removal, the bundled agent's keystone retry, and the reply format (`routes-v6-reply`). The README records their reruns.
+Finish one item, push it and hand it over before you start the next. Done so far: the physical floor of 1500 (task v0.2), target removal, the bundled agent's keystone retry, and the reply format (`routes-v6-reply`). The README records their reruns. The common local chat connector is implemented; the three-model 95% reply-read acceptance test remains a measured gate. The action-budget/safety-stop control passed on Windows and all three new-task deterministic baselines replay exactly on Windows and Linux.
 
 Items 1 to 3 come first because a model that cannot get a call through, or runs out of time, shows nothing about building.
 

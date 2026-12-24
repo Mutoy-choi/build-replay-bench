@@ -102,7 +102,7 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 The fresh connector log is local only. It contains mode, bounded turn settings,
 answer text, server finish reason, server token usage, separately retokenized
 thought/answer counts, elapsed time, and any failure. Keep it and the room
-transcript off GitHub. No hidden reasoning text is stored by the connector.
+transcript off GitHub. The server's separate reasoning field and recognised thought blocks are neither forwarded nor stored by the connector.
 
 ### Local JSONL smoke example
 
@@ -115,6 +115,28 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Action-budget verification (task v0.3)
+
+The 600-second scoring deadline and bundled policy's 560-second early exit were
+replaced by a 3600-second safety stop. There are still 120 actions and 12
+evaluation tickets; the pinned PoB engine and physical-hit floor are unchanged.
+Windows and Linux both passed 55 tests without skips and reproduced the
+bundled reference scores exactly, including independent replay artifacts and
+candidate XML. These are deterministic controls, not model leaderboard results.
+
+| Track | Best eligible DPS | Eligible / evaluated | Actions |
+| --- | ---: | ---: | ---: |
+| Templar | 101.644562432 | 12/12 | 92 |
+| Ranger | 128.0983704 | 11/12 | 98 |
+| Shadow | 190.97159375 | 10/12 | 91 |
+
+A separate Windows participant replayed the same 98 Ranger calls, adding 0.25 s
+per action. Fast and delayed runs took 40.500 s and 64.641 s (play, before
+independent replay), respectively. Both produced 128.0983704 DPS and 11/12
+eligible, with identical ordered tool names/arguments and all 12 candidate
+XML SHA-256 values equal. Neither hit the safety stop. This verifies the
+action-based score for that fixed trace; it does not establish model skill.
 
 ### Windows defense-floor rerun
 
