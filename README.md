@@ -81,7 +81,9 @@ endpoints. It uses the opening's public tool schemas. Choose `--mode tools`
 for native tool calling, `--mode schema` for server JSON-schema constrained
 answers, or `--mode raw` only when neither is offered. The connector sends
 one completion request per turn, with no silent retry or mode fallback.
-It does not correct or invent tool fields. A raw answer is sent as one JSON
+In schema mode the server limits each reply to one public tool and that tool's own
+arguments, so list lengths are capped and the JSON can close. The connector never
+corrects or invents tool fields. A raw answer is sent as one JSON
 string per line so the shared host parser can classify it as exact, repaired
 or refused. Explicit JSON null declares a voluntary stop.
 
@@ -89,8 +91,9 @@ For reasoning models, start llama-server with `--reasoning-format deepseek
 --reasoning-budget 1024` and pass `--thinking-tokens 1024 --answer-tokens
 1024`. For nonreasoning models use `--reasoning off --thinking-tokens 0`.
 The server caps thinking independently and receives a total completion bound
-equal to the sum; the connector keeps thoughts out of the pipe and rejects a
-final answer above its own retokenized answer cap rather than cutting it.
+equal to the sum; the connector keeps thoughts out of the pipe. A final
+answer above its own retokenized answer cap is sent as an empty reply, so it costs
+one action and the run goes on. The log keeps the full text.
 Retokenized counts are diagnostics; record the server usage separately. Use
 an input limit below the server context size minus that completion bound.
 No API key, private endpoint, model weights or remote service is needed.

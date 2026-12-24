@@ -19,23 +19,30 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def bounded(schema):
+    """Copy a public schema and cap strings that have no length limit, so that a constrained reply can end."""
+    result = dict(schema)
+    if result.get("type") == "string" and not {"enum", "const", "maxLength"} & result.keys():
+        result["maxLength"] = 160  # the longest string the public tools accept
+    if "items" in result:
+        result["items"] = bounded(result["items"])
+    if "properties" in result:
+        result["properties"] = {key: bounded(value) for key, value in result["properties"].items()}
+    return result
+
+
 def action_schema(tools):
-    """Use only advertised tool names, keeping argument validation with the host."""
-    names = [tool["function"]["name"] for tool in tools]
-    return {
-        "anyOf": [
-            {
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string", "enum": names},
-                    "arguments": {"type": "object", "additionalProperties": True},
-                },
-                "required": ["name", "arguments"],
-                "additionalProperties": False,
-            },
-            {"type": "null"},
-        ],
-    }
+    """One branch per public tool with that tool's own arguments, plus null to stop.
+
+    With free-form arguments the server lets a model repeat list items until the token limit cuts the JSON.
+    The host still validates every call.
+    """
+    return {"anyOf": [
+        {"type": "object",
+         "properties": {"name": {"type": "string", "enum": [tool["function"]["name"]]},
+                        "arguments": bounded(tool["function"]["parameters"])},
+         "required": ["name", "arguments"], "additionalProperties": False}
+        for tool in tools] + [{"type": "null"}]}
 
 
 def split_thought(message):
@@ -162,17 +169,19 @@ class Connector:
             # server's exact accounting (template tokens may also be charged).
             row["reasoning_tokens_retokenized"] = self.count_tokens(thought)
             row["answer_tokens_retokenized"] = self.count_tokens(raw)
-            if problem:
-                row["problem"] = problem
+            if choice.get("finish_reason") == "length":
+                problem = problem or "cut_at_token_limit"
             if row["reasoning_tokens_retokenized"] > self.args.thinking_tokens + 8:
                 # A small tolerated re-tokenization discrepancy accounts for
                 # template end tokens. The actual server budget is independent.
                 row["reasoning_budget_warning"] = True
             if row["answer_tokens_retokenized"] > self.args.answer_tokens:
                 # A total max_tokens limit alone permits unused thought budget
-                # to spill into the answer. Fail closed instead of truncating a
-                # potentially valid tool call or passing an oversized reply.
-                raise ValueError("answer_token_limit")
+                # to spill into the answer. Send an empty reply, which the host
+                # refuses: a long answer costs one action, not the whole run.
+                problem, raw = "answer_token_limit", ""
+            if problem:
+                row["problem"] = problem
             row["elapsed_seconds"] = round(monotonic() - started, 6)
             self.record(row)
             return raw, message

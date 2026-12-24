@@ -86,7 +86,7 @@ def test_provider_error_is_recorded_not_retried(tmp_path):
     assert row["error"] == "OSError"
 
 
-def test_answer_cap_is_not_silently_truncated(tmp_path):
+def test_answer_above_the_cap_costs_one_action(tmp_path):
     args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
                               mode="schema", thinking_tokens=4, answer_tokens=1,
                               context_input_limit=100, temperature=0.2, seed=1729)
@@ -101,10 +101,9 @@ def test_answer_cap_is_not_silently_truncated(tmp_path):
         return {"choices": [{"message": {"content": raw}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 50, "completion_tokens": 2}}
     c.post = post
-    with pytest.raises(ValueError, match="answer_token_limit"):
-        c.next_reply()
+    assert read_reply(connector.frame_text(c.next_reply()[0]))[1] == "refused"
     row = json.loads((tmp_path / "usage.jsonl").read_text().splitlines()[-1])
-    assert row["raw_answer"] == raw and row["error_detail"] == "answer_token_limit"
+    assert row["raw_answer"] == raw and row["problem"] == "answer_token_limit" and "error" not in row
 
 
 def test_context_drops_complete_turns_without_retry(tmp_path):
@@ -130,3 +129,38 @@ def test_context_drops_complete_turns_without_retry(tmp_path):
     c.post = post
     assert c.next_reply()[0] == raw
     assert calls.count("/v1/chat/completions") == 1
+
+
+def test_schema_lets_every_tool_call_end():
+    """Each tool keeps its own limits: a free-form argument object let one model repeat IDs up to the token limit."""
+    goals = {"type": "object", "additionalProperties": False, "required": ["base_id"], "properties": {
+        "base_id": {"type": "string"}, "kind": {"type": "string", "enum": ["node"]},
+        "goals": {"type": "array", "items": {"type": "integer"}, "maxItems": 24},
+        "names": {"type": "array", "items": {"type": "string"}, "maxItems": 5}}}
+    tools = TOOLS + [{"type": "function", "function": {"name": "extend_build", "parameters": goals}}]
+    first, second, stop = connector.action_schema(tools)["anyOf"]
+    assert first["properties"]["name"]["enum"] == ["observe_task"] and stop == {"type": "null"}
+    arguments = second["properties"]["arguments"]
+    assert arguments["additionalProperties"] is False and arguments["required"] == ["base_id"]
+    assert arguments["properties"]["goals"] == goals["properties"]["goals"]
+    assert arguments["properties"]["kind"] == goals["properties"]["kind"]
+    assert arguments["properties"]["base_id"]["maxLength"] == 160
+    assert arguments["properties"]["names"]["items"]["maxLength"] == 160
+    assert "maxLength" not in goals["properties"]["base_id"]  # the public schema itself is untouched
+
+
+def test_reply_cut_at_the_token_limit_is_labelled(tmp_path):
+    args = argparse.Namespace(log=str(tmp_path / "usage.jsonl"), model="dummy",
+                              mode="schema", thinking_tokens=0, answer_tokens=8,
+                              context_input_limit=100, temperature=0.2, seed=1729)
+    c = connector.Connector(args)
+    c.opening({"tools": TOOLS})
+    raw = '{"name":"extend_build","arguments":{"goals":[1,1,1,'
+    c.post = lambda endpoint, body: (
+        {"input_tokens": 50} if endpoint.endswith("/input_tokens") else
+        {"tokens": [1] * 8} if endpoint == "/tokenize" else
+        {"choices": [{"message": {"content": raw}, "finish_reason": "length"}]})
+    assert c.next_reply()[0] == raw  # sent on unchanged; the host refuses it
+    assert read_reply(connector.frame_text(raw))[1] == "refused"
+    row = json.loads((tmp_path / "usage.jsonl").read_text().splitlines()[-1])
+    assert row["problem"] == "cut_at_token_limit"
