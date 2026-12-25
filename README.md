@@ -139,6 +139,9 @@ and one wrong mastery refused a whole edit. Two rules changed.
   the reason. A wrong gem in an edit leaves the old gem in place. An exact edit buys what connects and what the
   budget allows. `plan_exact_tree` still needs a legal tree.
 - A saved draft holds only what was bought. A rejected request is reported once and cannot return in a later edit.
+- A node that you remove but another target still needs is listed as `still_on_a_path`. A draft that cannot be measured
+  says which call repairs it in `error_help`.
+- Each track reads back the socket of every gem, and the audit compares it. One gem in another socket can change damage.
 
 Damage now rises step by step. This takes the last build of each bundled run apart and measures the parts:
 

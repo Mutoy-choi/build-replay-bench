@@ -43,11 +43,11 @@ for _,s in pairs(build.itemsTab.slots) do
  if item and not s.nodeId then r.equipment[s.slotName]=item.raw end
 end
 local group=build.skillsTab.socketGroupList[build.mainSocketGroup]
-for _,g in ipairs(group.gemList) do
+for pos,g in ipairs(group.gemList) do
  local effect=g.gemData and g.gemData.grantedEffect
  if g.enabled and effect then
   local color=({[1]="R",[2]="G",[3]="B",[4]="W"})[effect.color]
-  table.insert(r.sockets,{name=g.nameSpec,color=color,level=g.level,quality=g.quality,enabled=g.enabled})
+  table.insert(r.sockets,{name=g.nameSpec,color=color,level=g.level,quality=g.quality,enabled=g.enabled,pos=pos})
   if effect.support then
    local applied=false
    for _,e in ipairs(main.effectList) do if e.srcInstance==g and e.grantedEffect.support then applied=true end end

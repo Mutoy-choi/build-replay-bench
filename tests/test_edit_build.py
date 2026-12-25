@@ -1,4 +1,5 @@
 """Edits, tickets and partial builds."""
+import copy
 import importlib
 import sys
 import xml.etree.ElementTree as ET
@@ -193,6 +194,24 @@ def test_an_empty_socket_counts_exactly_like_no_gem(room, track, tmp_path):
     grader = importlib.import_module(sys.modules["draft"].GRADERS[track])
     control = grader.evaluate(tmp_path / "control/candidate.xml", env.floors)
     assert (control["raw_dps"], control["defense"]) == (measured["raw_dps"], measured["defense"])
+
+
+@pytest.mark.parametrize("track", ["templar", "ranger", "shadow"])
+def test_the_audit_objects_to_a_gem_in_another_socket(room, track, monkeypatch):
+    """One gem in another socket can change the damage. Two tracks did not read the position back at all."""
+    call = room(track)
+    draft_module = sys.modules["draft"]
+    seen, audit = [], draft_module.audit
+    monkeypatch.setattr(draft_module, "audit", lambda *args: seen.append(copy.deepcopy(args)) or audit(*args))
+    task = call("observe_task")
+    name = next(entry["name"] for entry in call("search_supports", limit=40)["entries"] if entry["selectable"])
+    for supports in ([name], ["", name]):
+        draft = call("plan_build", ascendancy=task["ascendancies"][0]["name"], supports=supports)
+        call("evaluate_build", draft_id=draft["draft_id"])
+    first, second = seen
+    error = "physical_socket_contents_or_gem_levels"
+    assert error not in audit(*first) and error not in audit(*second)
+    assert error in audit(*first[:-1], second[-1]) and error in audit(*second[:-1], first[-1])
 
 
 def test_a_blocked_draft_and_a_kept_node_are_explained(room):

@@ -161,17 +161,18 @@ def audit(case, task, graph, plan, expected_names, result):
     main = task["skill"][0]
     expected_physical = iter(expected_names)
     physical = [main if slot["fixed"] == main else next(expected_physical, None) for slot in slots]
-    # The readbacks differ in whether they list an empty socket, so compare the filled ones in order.
-    occupied = [(slot, name) for slot, name in zip(slots, physical) if name]
+    # The readbacks differ in whether they list an empty socket, so compare the filled ones. Compare
+    # the position too: a gem gains quality in a socket of its own colour.
+    occupied = [(pos, slot, name) for pos, (slot, name) in enumerate(zip(slots, physical), 1) if name]
     if sockets is not None:
         sockets = [g for g in sockets if g["name"]]
     if (sockets is None or len(sockets) != len(occupied) or len(expected_names) != len(slots)-1
-            or any(g["name"] != name or slot["fixed"] not in (None,g["name"])
+            or any(g["name"] != name or g.get("pos") != pos or slot["fixed"] not in (None,g["name"])
                    or g["level"] != (slot["level"] if slot["fixed"] else
                                      min(slot["level"],task.get("support_caps",{}).get(name,slot["level"])))
                    or g["quality"] != slot["quality"]
                    or g.get("enabled") is False
-                   for g,(slot,name) in zip(sockets or [], occupied))):
+                   for g,(pos,slot,name) in zip(sockets or [], occupied))):
         errors.append("physical_socket_contents_or_gem_levels")
     groups = re.search(r"^Sockets: ([^\r\n]+)$", _clean(task["gear"]["Body Armour"]), re.M)
     if not groups or max(len(g.split("-")) for g in groups[1].split()) < len(slots):
@@ -183,6 +184,6 @@ def audit(case, task, graph, plan, expected_names, result):
         if "matching_socket_quality_bonus" not in task and (
                 sockets is None or len(sockets) != len(occupied) or any(
                     slot["color"] != "W" and {"R": 1, "G": 2, "B": 3}.get(slot["color"]) != gem.get("color")
-                    for (slot, _), gem in zip(occupied, sockets))):
+                    for (_, slot, _), gem in zip(occupied, sockets))):
             errors.append("physical_gem_socket_color")
     return errors

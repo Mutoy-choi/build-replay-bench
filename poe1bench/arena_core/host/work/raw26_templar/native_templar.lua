@@ -53,7 +53,7 @@ for i,gem in ipairs(group.gemList) do
     local applied=false
     for _,eff in ipairs(skill.effectList) do if eff.srcInstance==gem then applied=true end end
     result.socket_gems[i]={name=gem.nameSpec,color=granted and granted.color,enabled=not not gem.enabled,
-            level=gem.level,quality=gem.quality,support=not not (granted and granted.support),applied=applied}
+            level=gem.level,quality=gem.quality,support=not not (granted and granted.support),applied=applied,pos=i}
     if gem.enabled and granted and granted.support then
         result.physical_supports[#result.physical_supports+1]={name=gem.nameSpec,applied=applied}
         if not applied then table.insert(result.disabled_supports,gem.nameSpec) end
