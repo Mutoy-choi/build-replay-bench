@@ -21,6 +21,8 @@ ACTION_LIMIT=120
 SCENARIO_CODES = {"main_skill_or_scenario", "wrong_scenario_or_damage_actor", "scenario", "skill_role"}
 SCENARIO_HELP = ("A gem changed who or what uses the main skill, for example a totem, trap, mine or trigger. "
                  "The plan no longer matches scoring_mechanics. Replace that gem with edit_build.")
+INACTIVE_HELP = ("A gem in inactive_supports does not work with the main skill or with another gem in this group. "
+                 "Replace one of them with edit_build.")
 PROMPT="""Design an endgame build from an empty passive tree for the assigned class, fixed main skill, equipment, jewels and level. Choose the ascendancy, passive tree, mastery effects and all unlocked supports yourself. The goal is the highest single-target main-skill hit DPS you can submit while meeting every defense minimum and the 10-second resource check. Use only the provided tools. You choose what to look up, what to try next, whether to branch, and which measured candidate to submit. You have 12 evaluation tickets and 120 total tool calls including submission. Read and draft calls cost no evaluation tickets. Any evaluate request, including an invalid or duplicate request, costs a ticket while one remains. A pass is required for positive score. Finish with submit_build for a measured candidate. The game schema, not the model's own estimate, determines DPS."""
 def read(path): return json.loads(path.read_bytes())
 def write(path,data): path.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
@@ -355,7 +357,7 @@ class Environment:
             "mana":candidate["mana"], "errors":list(dict.fromkeys(candidate["errors"])),
             **({"unresolved":candidate["unresolved"]} if "unresolved" in candidate else {}),
             **({"life":candidate["life"]} if "life" in candidate else {}),
-            **({"error_help":candidate["error_help"]} if "error_help" in candidate else {}),
+            **{key:candidate[key] for key in ("inactive_supports","error_help") if key in candidate},
         }
 
     def live_state(self):
@@ -860,8 +862,12 @@ class Environment:
                 result["unresolved"] = measured.get("unresolved", [])
             result["deficits"]={k:round(max(0.,n-result["defense"][k]),6) for k,n in self.floors.items()
                                 if k in result["defense"] and result["defense"][k]<n-1e-7}
-            if self.edit_routes and SCENARIO_CODES.intersection(result["errors"]):
-                result["error_help"]=SCENARIO_HELP
+            if self.edit_routes:
+                advice=[SCENARIO_HELP] if SCENARIO_CODES.intersection(result["errors"]) else []
+                if measured.get("inactive_supports"):
+                    result["inactive_supports"]=measured["inactive_supports"]
+                    advice.append(INACTIVE_HELP)
+                if advice: result["error_help"]=" ".join(advice)
             result.update(candidate_id=cid,draft_id=key,fingerprint=fp,native_call=True,cached=False)
             if result["status"]=="pass":
                 if not result["eligible_dps"] or not math.isfinite(result["eligible_dps"]): raise RuntimeError("invalid eligible score")

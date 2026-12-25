@@ -364,6 +364,7 @@ class Draft:
                             for key in ("Str","Dex","Int") if _finite(stats.get(key))}
             result["requirements"]={key:{field:number for field,number in attributes[key].items() if _finite(number)}
                                     for key in ("Str","Dex","Int") if key in attributes}
+        result["inactive_supports"] = [gem["name"] for gem in native.get("supports") or [] if not gem["applied"]]
         if "life" in native:
             result["life"] = {k:v for k,v in native["life"].items() if k not in non_summary | {"native_states"}}
         if self.g2:

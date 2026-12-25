@@ -195,12 +195,15 @@ def test_an_empty_socket_counts_exactly_like_no_gem(room, track, tmp_path):
     assert (control["raw_dps"], control["defense"]) == (measured["raw_dps"], measured["defense"])
 
 
-def test_a_gem_that_hands_the_skill_to_a_totem_is_explained(room):
+def test_a_gem_that_disqualifies_a_build_is_explained(room):
     call = room("ranger")
-    plan = lambda gem: call("plan_build", ascendancy="Deadeye", supports=[gem])["draft_id"]
-    totem, plain = (call("evaluate_build", draft_id=plan(gem)) for gem in ("Ballista Totem", "Mana Leech"))
+    plan = lambda *gems: call("plan_build", ascendancy="Deadeye", supports=list(gems))["draft_id"]
+    totem, clash, plain = (call("evaluate_build", draft_id=plan(*gems)) for gems in (
+        ["Ballista Totem"], ["Living Lightning", "Barrage Support"], ["Mana Leech"]))
     assert "main_skill_or_scenario" in totem["errors"] and "Replace that gem" in totem["error_help"]
-    assert totem["eligible_dps"] is None and "error_help" not in plain
+    assert clash["inactive_supports"] and "inactive_supports" in clash["error_help"]
+    assert totem["eligible_dps"] is None and clash["eligible_dps"] is None
+    assert not {"error_help", "inactive_supports"} & plain.keys()
 
 
 def test_one_wrong_part_does_not_undo_an_edit(room):

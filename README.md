@@ -148,8 +148,9 @@ Damage now rises step by step. This takes the last build of each bundled run apa
 | Tree and first gem | 80.97 | 38.86 | 172.47 |
 | Tree and every gem | 101.64 | 102.97 | 190.97 |
 
-A gem that hands the main skill to a totem, trap, mine or trigger still disqualifies a build. The result now says so
-in `error_help`. `examples/random_agent.py` plays random legal builds. Use it as the floor when you compare models.
+A gem that hands the main skill to a totem, trap, mine or trigger still disqualifies a build. So does a gem that the
+engine does not apply, for example because it clashes with another one. The result now says so in `error_help` and
+names the gem in `inactive_supports`. `examples/random_agent.py` plays random legal builds. Use it as the floor when you compare models.
 The bundled scores did not change.
 
 ### Legal partial plans (task v0.6, `routes-v11-plan`)
