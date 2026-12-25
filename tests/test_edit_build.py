@@ -120,7 +120,7 @@ def test_mixed_lanes_and_rejection_do_not_block_a_legal_plan(room):
     assert correct["ready"] and mixed["ready"] and not mixed["errors"]
     assert mixed["rejected_targets"] == [{"id":1,"reason":"unknown_or_wrong_tree"}]
     assert a["plan"] == b["plan"] and a["fingerprint"] == b["fingerprint"]
-    assert b["action"]["goals"] == [1,ordinary] and b["action"]["asc_goals"] == [asc]
+    assert b["action"]["goals"] == [ordinary] and b["action"]["asc_goals"] == [asc]
     # A requested but unbuyable node does not enter the paid tree, fingerprint,
     # or native scoring. Exact tree input must still reject that node.
     assert 1 not in b["plan"]["nodes"]
@@ -216,6 +216,54 @@ def test_one_wrong_part_does_not_undo_an_edit(room):
     assert edited["ready"] and edited["gained_nodes"] == [entry] and edited["supports"][0]["name"] == "Mana Leech"
     assert [(row["id"], row["reason"].split(":")[0]) for row in edited["rejected_targets"]] == [
         (8, "not_allocated"), (7, "unknown"), (1, "not_a_mastery_node")]
+
+
+@pytest.mark.parametrize("track", ["templar", "ranger", "shadow"])
+def test_a_rejected_request_does_not_return_in_a_later_edit(room, track):
+    """A wrong mastery stayed in the saved draft. The next edit crashed on it, or bought it as a plain node."""
+    call = room(track)
+    env = call.reply.__self__
+    graph = env.drafter.graph
+    ascendancy = min(graph.asc)
+    ordinary = lambda i: graph.nodes[i].get("ascendancy") is None
+    mastery, notable = next((i, j) for i, node in sorted(graph.nodes.items()) if node["type"] == "Mastery"
+                            for j in graph.edges[i] if graph.nodes[j]["type"] == "Notable" and ordinary(j))
+    clean = env.drafts[call("plan_build", ascendancy=ascendancy, goals=[notable])["draft_id"]]
+    bought = clean["plan"]["nodes"]
+    plain = [j for i in bought for j in graph.edges[i]
+             if j not in bought and graph.nodes[j]["type"] == "Normal" and ordinary(j)]
+    wrong = [{"site": site, "effect": 1} for site in (999999, *dict.fromkeys(plain), mastery)]
+    base = call("plan_build", ascendancy=ascendancy, goals=[notable, 999998], masteries=wrong[:24])
+    assert base["ready"] and {row["id"] for row in base["rejected_targets"]} == {999998, *(m["site"] for m in wrong[:24])}
+    assert env.drafts[base["draft_id"]]["action"] == clean["action"]
+    gem = [{"socket": env.editable_sockets[0], "name": min(env.drafter.selectable)}]
+    for connector in clean["routing"]["connector_nodes"]:
+        cut = call("edit_build", base_id=base["draft_id"], remove_nodes=[connector], gems=gem)
+        assert cut["ready"] and cut["rejected_targets"] == [] and set(env.drafts[cut["draft_id"]]["plan"]["nodes"]) < set(bought)
+
+
+def test_an_edit_repairs_an_illegal_exact_tree(room):
+    call = room("ranger")
+    env = call.reply.__self__
+    graph = env.drafter.graph
+    mastery, notable = next((i, j) for i, node in sorted(graph.nodes.items()) if node["type"] == "Mastery"
+                            for j in graph.edges[i] if graph.nodes[j]["type"] == "Notable")
+    path = env.drafts[call("plan_build", ascendancy="Deadeye", goals=[notable])["draft_id"]]["plan"]["nodes"]
+    effect = graph.nodes[mastery]["mastery_options"][0]["id"]
+    tree = lambda nodes, masteries: call("plan_exact_tree", ascendancy="Deadeye", exact_nodes=nodes, masteries=masteries)
+    gem = [{"socket": 1, "name": "Mana Leech"}]
+    for illegal, left in ((tree([*path, mastery], [{"site": mastery, "effect": 1}]), [mastery]),
+                          (tree([*path, mastery], []), [mastery]),
+                          (tree(path, [{"site": 999999, "effect": 1}]), [999999]),
+                          (tree([*path, mastery], [{"site": mastery, "effect": 1}] * 2), [mastery]),
+                          (tree([graph.start, *path], []), [graph.start])):
+        assert not illegal["ready"]  # plan_exact_tree itself stays strict.
+        edited = call("edit_build", base_id=illegal["draft_id"], gems=gem)
+        assert edited["ready"] and [row["id"] for row in edited["rejected_targets"]] == left
+        assert env.drafts[edited["draft_id"]]["plan"]["nodes"] == sorted(path)
+    wrong = tree([*path, mastery], [{"site": mastery, "effect": 1}])
+    fixed = call("edit_build", base_id=wrong["draft_id"], masteries=[{"site": mastery, "effect": effect}])
+    assert fixed["ready"] and fixed["rejected_targets"] == []
 
 
 def test_an_exact_edit_buys_what_connects_and_fits(room):

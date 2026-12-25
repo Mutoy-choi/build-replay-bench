@@ -209,7 +209,11 @@ class Draft:
                 errors.append("mastery_requires_integer_site_and_effect")
                 continue
             if m["site"] in masteries:
-                errors.append(f"repeated_mastery_site:{m['site']}")
+                if "exact_nodes" in action:
+                    errors.append(f"repeated_mastery_site:{m['site']}")
+                else:
+                    rejected_targets.append({"id":m["site"],"reason":"repeated_mastery_site"})
+                continue
             masteries[m["site"]] = m["effect"]
         asc = action["ascendancy"]
         if not isinstance(asc,str) or asc not in self.graph.asc:
@@ -221,10 +225,15 @@ class Draft:
         else:
             routed = self.graph.build(asc,action["goals"],action["asc_goals"],masteries,action["before_jewels"])
             plan = {k:routed[k] for k in plan}
-            # An unreachable, unknown, wrong-branch or unaffordable target
-            # does not make the tree that was actually bought illegal.
-            # Keep these separate from blocking input and exact-tree errors.
-            rejected_targets = [{"id":i,"reason":why} for i,why in routed["rejected"]]
+            # A target that cannot be bought is reported once. The saved action holds only what was
+            # bought, so a rejected request cannot return in a later edit.
+            bought = set(plan["nodes"])
+            rejected_targets += [{"id":i,"reason":why} for i,why in routed["rejected"]
+                                 if why != "unreachable_or_over_budget" or i not in bought]
+            action["before_jewels"] = routed["accepted_before_jewels"]
+            for key in ("goals","asc_goals"):
+                action[key] = [i for i in action[key] if i in bought]
+            action["masteries"] = [{"site":int(i),"effect":e} for i,e in plan["masteries"].items()]
         if asc and plan["missing_jewels"]:
             errors.append(f"missing_required_jewel_sockets:{plan['missing_jewels']}")
         # An empty socket is legal. A name that cannot go in leaves its socket empty and is reported.

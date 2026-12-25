@@ -480,7 +480,7 @@ class Environment:
                 "observe_task shows the fixed scenario. plan_build routes to ordinary and ascendancy targets. plan_exact_tree strictly validates a connected tree. "
                 "Omitted base_id starts at d0. edit_build adds/removes nodes and edits mastery effects and gems together. "
                 "A ticket is spent only when a ready, unmeasured build is measured. "
-                "Every legal part of a call is applied. rejected_targets and gem_issues list the rest. "
+                "Every legal part of a call is applied. rejected_targets and gem_issues list the rest once, and the draft does not keep it. "
                 "A draft with an ascendancy is ready: empty sockets and unspent points are measured as they are. "
                 "A draft's attributes list the gems it cannot use yet. "
                 "Only native evaluation measures DPS and defense. get_draft and list_candidates reread saved facts.")
@@ -576,7 +576,7 @@ class Environment:
             rejected.append({"id":node,"reason":reason})
         branch = old["plan"]["ascendancy"]
         targets = set(action["goals"] + action["asc_goals"] + action["before_jewels"])
-        for i in sorted(remove - bought - targets):  # A routed target that was never bought can still be dropped.
+        for i in sorted(remove - bought - targets):
             reject(i, "not_allocated")
             remove.discard(i)
         legal = []
@@ -588,23 +588,37 @@ class Environment:
             else:
                 legal.append(i)
         add = legal
-        masteries = {m["site"]:m["effect"] for m in action["masteries"] if m["site"] not in remove}
-        for m in mastery_edits:
+        # An exact draft that is not ready can hold illegal masteries, so check the saved ones too.
+        masteries = {}
+        saved = {m["site"]:m for m in action["masteries"] if m["site"] not in remove}.values()
+        replaced = {m["site"] for m in mastery_edits}
+        for is_saved, m in [(True, m) for m in saved] + [(False, m) for m in mastery_edits]:
             node = graph.nodes.get(m["site"], {})
             if node.get("type") != "Mastery":
-                reject(m["site"], "not_a_mastery_node: find one with search_passives node_type Mastery")
+                problem = "not_a_mastery_node: find one with search_passives node_type Mastery"
             elif m["effect"] not in {option["id"] for option in node.get("mastery_options", [])}:
-                reject(m["site"], "effect_not_offered_here: read mastery_options with inspect_entry")
+                problem = "effect_not_offered_here: read mastery_options with inspect_entry"
             elif m["effect"] in {effect for site,effect in masteries.items() if site != m["site"]}:
-                reject(m["site"], "duplicate_mastery_effect")
+                problem = "duplicate_mastery_effect"
             else:
                 masteries[m["site"]] = m["effect"]
+                continue
+            if not is_saved or m["site"] not in replaced:
+                reject(m["site"], problem)
         targets |= {m["site"] for m in action["masteries"]}
         connector_drop = bool((remove & bought) - targets)
         patch = {"base_id":parent}
         if "exact_nodes" in action or connector_drop:
             # A removed connector or node may cut off old nodes and mastery sites.
-            paid = self._connected(old["plan"], bought - remove)
+            paid = set()
+            for i in sorted(bought - remove):
+                if graph.nodes[i]["type"] in ("ClassStart", "AscendClassStart"):
+                    reject(i, "free_start_or_wrong_ascendancy")
+                elif graph.nodes[i]["type"] != "Mastery" or i in masteries:
+                    paid.add(i)
+                elif i not in {entry["id"] for entry in rejected}:
+                    reject(i, "missing_mastery_effect")
+            paid = self._connected(old["plan"], paid)
             waiting = [i for i in dict.fromkeys([*add, *masteries]) if i not in paid]
             for i in self._attach(paid, branch, waiting, masteries):
                 reject(*i)
@@ -616,8 +630,9 @@ class Environment:
             for field, additional in (("goals",ordinary),("asc_goals",asc),("before_jewels",[])):
                 if additional or remove.intersection(action[field]):
                     patch[field] = list(dict.fromkeys([i for i in action[field] if i not in remove] + additional))
-        if mastery_edits or masteries != {m["site"]:m["effect"] for m in action["masteries"]}:
-            patch["masteries"] = [{"site":i,"effect":e} for i,e in masteries.items()]
+        kept = [{"site":i,"effect":e} for i,e in masteries.items()]
+        if mastery_edits or kept != action["masteries"]:
+            patch["masteries"] = kept
         gem_issues = []  # A gem that cannot go in leaves the old one in place.
         if "gems" in args:
             edits = {gem["socket"]:gem["name"] for gem in args["gems"]}

@@ -138,6 +138,7 @@ and one wrong mastery refused a whole edit. Two rules changed.
 - `edit_build` and `plan_build` apply every legal part and list the rest in `rejected_targets` and `gem_issues`, with
   the reason. A wrong gem in an edit leaves the old gem in place. An exact edit buys what connects and what the
   budget allows. `plan_exact_tree` still needs a legal tree.
+- A saved draft holds only what was bought. A rejected request is reported once and cannot return in a later edit.
 
 Damage now rises step by step. This takes the last build of each bundled run apart and measures the parts:
 
