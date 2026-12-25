@@ -1,4 +1,8 @@
-"""v8 edit, ticket and prior measurement contract."""
+"""Edits, tickets and partial builds."""
+import importlib
+import sys
+import xml.etree.ElementTree as ET
+
 import pytest
 
 
@@ -144,29 +148,89 @@ def test_unbuyable_mastery_pre_jewel_and_wrong_branch_are_listed(room):
         (1,"invalid_pre_jewel_goal"), (wrong,"unknown_or_wrong_tree"), (normal,"not_mastery_site")}
 
 
-def test_invalid_gems_show_physical_slots_and_repair(room):
+def test_a_gem_that_cannot_go_in_leaves_its_socket_empty(room):
     call = room("ranger")
     base = call("plan_build", ascendancy="Deadeye", supports=["Mana Leech", "Mana Leech", "Nope"])
-    sockets = call("observe_task")["main_group_slots"]
-    editable = [slot["index"] for slot in sockets if slot["fixed"] is None]
-    assert not base["ready"]
-    blank = call("get_draft", draft_id="d0")
-    assert "plan_build with base_id d0" in blank["gem_repair"]
-    assert "returned draft_id as the base_id in edit_build" in blank["gem_repair"]
-    assert base["gem_issues"] == [
-        {"socket":editable[1],"reason":"duplicate"},
-        {"socket":editable[2],"reason":"unavailable"},
-        *({"socket":socket,"reason":"empty"} for socket in editable[3:])]
-    assert "edit_build" in base["gem_repair"] and base["draft_id"] in base["gem_repair"]
-    invalid = call.reply("evaluate_build", {"draft_id":base["draft_id"]})
-    assert invalid["result"]["gem_issues"] == base["gem_issues"]
-    assert invalid["budget"]["evaluations_used"] == 0
-    detail = call("get_draft", draft_id=base["draft_id"])
-    assert detail["gem_issues"] == base["gem_issues"]
-    fixed = call("edit_build", base_id=base["draft_id"], gems=[
-        {"socket":socket,"name":name} for socket,name in zip(
-            editable[1:],["Chance to Poison","Withering Touch","Overcharge","Added Chaos Damage"])])
-    assert fixed["ready"] and not fixed["gem_issues"] and "gem_repair" not in fixed
+    assert base["ready"] and [row["name"] for row in base["supports"]] == ["Mana Leech", "", "", "", ""]
+    assert base["gem_issues"] == [{"socket":2,"reason":"duplicate","name":"Mana Leech"},
+                                  {"socket":3,"reason":"unavailable","name":"Nope"}]
+    assert base["empty_sockets"] == [2, 3, 4, 5] and base["draft_id"] in base["gem_repair"]
+    # A wrong gem in an edit leaves the old one alone. Two sockets can swap.
+    edited = call("edit_build", base_id=base["draft_id"], gems=[
+        {"socket":1,"name":"Nope"}, {"socket":2,"name":"Chance to Poison"}, {"socket":3,"name":"Mana Leech"}])
+    assert [row["name"] for row in edited["supports"]] == ["Mana Leech", "Chance to Poison", "", "", ""]
+    assert {(row["socket"],row["reason"]) for row in edited["gem_issues"]} == {(1,"unavailable"), (3,"duplicate")}
+    swapped = call("edit_build", base_id=edited["draft_id"], gems=[
+        {"socket":1,"name":"Chance to Poison"}, {"socket":2,"name":"Mana Leech"}])
+    assert [row["name"] for row in swapped["supports"]][:2] == ["Chance to Poison", "Mana Leech"]
+    assert not swapped["gem_issues"]
+
+
+@pytest.mark.parametrize("track", ["templar", "ranger", "shadow"])
+def test_an_empty_socket_counts_exactly_like_no_gem(room, track, tmp_path):
+    """Compare with the engine's own switch: a gem that is there but disabled.
+
+    Taking the slot out of the file is no fair control. It moves the later gems to other sockets,
+    and a gem gains quality in a socket of its own colour.
+    """
+    call = room(track)
+    task = call("observe_task")
+    names = [entry["name"] for entry in call("search_supports", limit=40)["entries"] if entry["selectable"]]
+    draft = call("plan_build", ascendancy=task["ascendancies"][0]["name"], supports=["", names[0]])
+    assert draft["ready"] and draft["empty_sockets"][0] == task["editable_support_sockets"][0]
+    measured = call("evaluate_build", draft_id=draft["draft_id"])
+    assert measured["native_call"] and not [e for e in measured["errors"] if "socket" in e or "support" in e or "xml" in e]
+    env = call.reply.__self__
+    source, = env.folder.rglob(f"{measured['candidate_id']}/candidate.xml")
+    build = ET.parse(source)
+    empty = [(skill, gem) for skill in build.getroot().iter("Skill") for gem in skill.findall("Gem") if not gem.get("nameSpec")]
+    assert len(empty) == len(draft["empty_sockets"])
+    for skill, gem in empty:
+        gem.set("nameSpec", names[1])
+        gem.set("enabled", "false")
+    (tmp_path / "control").mkdir()
+    build.write(tmp_path / "control/candidate.xml", encoding="utf-8", xml_declaration=True)
+    grader = importlib.import_module(sys.modules["draft"].GRADERS[track])
+    control = grader.evaluate(tmp_path / "control/candidate.xml", env.floors)
+    assert (control["raw_dps"], control["defense"]) == (measured["raw_dps"], measured["defense"])
+
+
+def test_a_gem_that_hands_the_skill_to_a_totem_is_explained(room):
+    call = room("ranger")
+    plan = lambda gem: call("plan_build", ascendancy="Deadeye", supports=[gem])["draft_id"]
+    totem, plain = (call("evaluate_build", draft_id=plan(gem)) for gem in ("Ballista Totem", "Mana Leech"))
+    assert "main_skill_or_scenario" in totem["errors"] and "Replace that gem" in totem["error_help"]
+    assert totem["eligible_dps"] is None and "error_help" not in plain
+
+
+def test_one_wrong_part_does_not_undo_an_edit(room):
+    """A model repeated one edit 84 times because an invented mastery refused all of it."""
+    call = room("ranger")
+    base = call("plan_build", ascendancy="Deadeye")["draft_id"]
+    entry = call("list_next_passives", draft_id=base, ascendancy="ordinary")["entries"][0]["id"]
+    edited = call("edit_build", base_id=base, add_nodes=[entry, 7], remove_nodes=[8],
+                  masteries=[{"site":1,"effect":1}], gems=[{"socket":1,"name":"Mana Leech"}])
+    assert edited["ready"] and edited["gained_nodes"] == [entry] and edited["supports"][0]["name"] == "Mana Leech"
+    assert [(row["id"], row["reason"].split(":")[0]) for row in edited["rejected_targets"]] == [
+        (8, "not_allocated"), (7, "unknown"), (1, "not_a_mastery_node")]
+
+
+def test_an_exact_edit_buys_what_connects_and_fits(room):
+    call = room("ranger")
+    env = call.reply.__self__
+    base = call("plan_build", ascendancy="Deadeye")["draft_id"]
+    first, second = [call("list_next_passives", draft_id=base, ascendancy="ordinary", max_points=2)["entries"][k] for k in (0, -1)]
+    exact = call("plan_exact_tree", ascendancy="Deadeye", exact_nodes=[first["id"]])
+    far = next(i for i, node in env.drafter.graph.nodes.items() if node["type"] == "Keystone" and not node.get("ascendancy"))
+    path = [node["id"] for node in second["path"]]
+    edited = call("edit_build", base_id=exact["draft_id"], add_nodes=[far, *reversed(path)])
+    assert edited["ready"] and set(path) <= {*edited["gained_nodes"], first["id"]}
+    assert [(row["id"], row["reason"].split(":")[0]) for row in edited["rejected_targets"]] == [(far, "not_connected")]
+    env.drafter.task["points"] = [len(path) + 1, 0]  # As if every point were spent.
+    more = [e["id"] for e in call("list_next_passives", draft_id=edited["draft_id"], ascendancy="ordinary", max_points=1)["entries"]]
+    if more:
+        full = call("edit_build", base_id=edited["draft_id"], add_nodes=more[:3])
+        assert full["ready"] and {row["reason"] for row in full["rejected_targets"]} <= {"over_budget", "missing_mastery_effect"}
 
 
 def test_rejected_target_anonymous_id_is_not_leaked(room):

@@ -1,4 +1,4 @@
-"""Diagnostic fixed-call replay from v0.5 zero-score Ranger traces into v0.6.
+"""Diagnostic fixed-call replay from v0.5 zero-score Ranger traces into the current version.
 Not a new model run or an estimate of how a model would adapt to changed replies.
 """
 

@@ -227,31 +227,28 @@ class Draft:
             rejected_targets = [{"id":i,"reason":why} for i,why in routed["rejected"]]
         if asc and plan["missing_jewels"]:
             errors.append(f"missing_required_jewel_sockets:{plan['missing_jewels']}")
-        names = action["supports"]
-        if len(names)!=len(self.slots):
-            errors.append(f"support_count:{len(names)}_of_{len(self.slots)}")
-        gem_issues = []
+        # An empty socket is legal. A name that cannot go in leaves its socket empty and is reported.
+        requested, names, gem_issues = action["supports"], [], []
         for i,slot in enumerate(self.slots):
-            socket = slot["index"]
-            name = names[i] if i < len(names) else ""
-            reason = None
+            name = requested[i] if i < len(requested) else ""
+            color = slot.get("color")
             if name == "":
                 reason = "empty"
-                errors.append(f"missing_support_at_socket:{socket}")
             elif not isinstance(name,str) or name not in self.selectable:
                 reason = "unavailable"
-                errors.append(f"unavailable_support_at_socket:{socket}:{name}")
-            elif name in names[:i]:
+            elif name in names:
                 reason = "duplicate"
-                errors.append(f"duplicate_support:{name}")
-            elif "matching_socket_quality_bonus" not in self.task:
-                if (color := slot.get("color")) not in (None, "W") and color != self.supports[name]["color"]:
-                    reason = "wrong_color"
-                    errors.append(f"support_color_at_socket:{socket}:{color}")
-            if reason:
-                gem_issues.append({"socket":socket,"reason":reason})
-        if len(names) > len(self.slots):
-            errors.append("extra_supports_beyond_editable_sockets")
+            elif ("matching_socket_quality_bonus" not in self.task and color not in (None, "W")
+                    and color != self.supports[name]["color"]):
+                reason = "wrong_color"
+            else:
+                reason = None
+            names.append("" if reason else name)
+            if reason not in (None, "empty"):
+                gem_issues.append({"socket":slot["index"],"reason":reason,"name":str(name)})
+        gem_issues.extend({"socket":"extra","reason":"no_such_socket","name":name}
+                          for name in requested[len(self.slots):] if isinstance(name,str))
+        action["supports"] = names
         ordinary_targets = set(action["before_jewels"] + action["goals"] + action["asc_goals"]) | masteries.keys()
         connector_nodes = [] if "exact_nodes" in action else sorted(set(plan["nodes"]) - ordinary_targets)
         return {"action":action,"plan":plan,"errors":errors,"ready":not errors,
@@ -268,7 +265,8 @@ class Draft:
         group = episode.active(root,"Skills","SkillSet").findall("Skill")[idx-1]
         gems = group.findall("Gem")
         for s,name in zip(self.slots,names,strict=True):
-            gems[s["index"]].set("level",str(min(s["level"],self.supports[name]["max_level"])))
+            if name:
+                gems[s["index"]].set("level",str(min(s["level"],self.supports[name]["max_level"])))
         fix_main(group,self.task["skill"][0],self.supports)
         expected = [g.get("nameSpec") for g in gems if g.get("nameSpec")!=self.task["skill"][0]]
         for tag in ("Notes","Calcs","Import"):

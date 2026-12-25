@@ -36,14 +36,16 @@ def test_dropping_targets_undoes_adding_them(room, track):
     assert details(swapped["draft_id"])[0]["goals"] == goals[:-1] + added
 
     refused = call("edit_build", base_id=draft, remove_nodes=added)
-    assert refused == {"error": f"not_allocated_edit_nodes:{sorted(added)}"}
+    # Nothing was there to remove: the edit says so and changes nothing.
+    assert refused["unchanged_from_base"]
+    assert refused["rejected_targets"] == [{"id": node, "reason": "not_allocated"} for node in sorted(added)]
 
 
 @pytest.mark.parametrize("verdict", ["fail", "inconclusive"])
 def test_bundled_keystone_retry_uses_latest_public_target(verdict):
     from poe1bench import search_participant as search
 
-    opening = {"interface": "routes-v11-plan", "draft_id": "d0",
+    opening = {"interface": "routes-v12-partial", "draft_id": "d0",
                "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
     policy = search.Policy(opening, variant="keystone-retry")
     # IDs are synthetic. Search results are public evidence of node type.
@@ -73,7 +75,7 @@ def test_bundled_keystone_retry_uses_latest_public_target(verdict):
 
 def test_keystone_retry_does_not_remove_on_pass():
     from poe1bench import search_participant as search
-    opening = {"interface": "routes-v11-plan", "draft_id": "d0",
+    opening = {"interface": "routes-v12-partial", "draft_id": "d0",
                "budget": {"actions_remaining": 100, "evaluations_remaining": 12}}
     policy = search.Policy(opening, variant="keystone-retry")
     policy.keystone_targets = {42}
@@ -94,7 +96,7 @@ def test_bundled_policy_is_action_limited_not_elapsed_time():
             return self.now
 
     clock = Clock()
-    opening = {"interface": "routes-v11-plan", "draft_id": "d0",
+    opening = {"interface": "routes-v12-partial", "draft_id": "d0",
                "budget": {"actions_remaining": 120, "evaluations_remaining": 12}}
     policy = search.Policy(opening, clock=clock, variant="keystone-retry")
     first = policy.choose()

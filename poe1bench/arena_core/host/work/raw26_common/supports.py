@@ -11,6 +11,8 @@ def fix_main(group, main_name, supports):
         name = gem.get("nameSpec")
         if name == main_name:
             break
+        if not name:  # An empty socket.
+            continue
         for effect in supports[name]["active_effects"]:
             key = "enableGlobal" + str(effect["index"])
             default = "true" if effect["index"] == 1 else "false"

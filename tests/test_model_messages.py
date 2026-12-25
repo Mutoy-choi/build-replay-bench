@@ -26,7 +26,6 @@ def test_a_wrong_call_names_the_field_and_the_reason(room, many):
     assert error("search_passives", node_type="q" * 400).startswith("invalid arguments: node_type: must be one of ")
     assert "'draft_id' is a required property" in error("evaluate_build")
     assert error("get_draft", draft_id="d9") == "unknown draft id: the latest is d0"
-    assert error("edit_build", base_id="d0", add_nodes=[1]) == "unknown_edit_nodes:[1]"
     assert "it was empty" in error("<malformed>", **read_reply('""')[0]["arguments"])
 
 
@@ -37,12 +36,14 @@ def test_draft_errors_say_what_to_use(room):
     choice = next(e for e in draft["errors"] if e.startswith("choose_a_public_ascendancy:"))
     assert set(choice.split(":")[1].split(",")) == names
     # Tools number sockets from 1, and so does the message.
-    assert "unavailable_support_at_socket:2:Nope" in draft["errors"]
+    assert draft["gem_issues"] == [{"socket": 2, "reason": "unavailable", "name": "Nope"}]
+    assert draft["errors"] == [choice]
 
 
 def test_hidden_names_survive_every_reply(room):
     call = room("ranger")
     view = View(call.catalog(), 5)
+    view.opening(call.reply.__self__.hello())
     hidden = lambda tool, arguments: view.reply(call.reply(tool, arguments))
     mastery = call("search_passives", node_type="Mastery", ascendancy="ordinary", limit=1)["entries"][0]
     effect = call("inspect_entry", kind="node", key=str(mastery["id"]))["mastery_options"][0]["id"]
@@ -50,14 +51,17 @@ def test_hidden_names_survive_every_reply(room):
                  masteries=[{"site": mastery["id"], "effect": effect}])
     shown = hidden("get_draft", {"draft_id": draft["draft_id"]})["result"]
     assert shown["masteries"] == [{"site": view.node[mastery["id"]], "effect": view.effect[effect]}]
-    assert "unavailable_support_at_socket:2:Nope" in shown["errors"]
+    assert shown["gem_issues"] == [{"socket": 2, "reason": "unavailable", "name": "Nope"}]
     names = next(e for e in hidden("get_draft", {"draft_id": "d0"})["result"]["errors"] if e.startswith("choose_a"))
     assert "Deadeye" not in names and set(names.split(":")[1].split(",")) == set(view.branch.values())
-    # An error may quote an ID. The participant must read its own symbol, not the native ID.
-    error = hidden("edit_build", {"base_id": "d0", "remove_nodes": [mastery["id"]]})["result"]["error"]
-    assert error == f"not_allocated_edit_nodes:[{view.node[mastery['id']]}]"
+    # A reply may quote an ID or a gem. The participant must read its own symbol, not the native one.
+    dropped = hidden("edit_build", {"base_id": "d0", "remove_nodes": [mastery["id"]]})["result"]["rejected_targets"]
+    assert dropped == [{"id": view.node[mastery["id"]], "reason": "not_allocated"}]
+    twice = hidden("plan_build", {"ascendancy": "Deadeye", "supports": ["Mana Leech", "Mana Leech"]})["result"]
+    assert twice["gem_issues"] == [{"socket": 2, "reason": "duplicate", "name": view.support["Mana Leech"]}]
     unknown = view.action({"name": "edit_build", "arguments": {"base_id": "d0", "add_nodes": [7]}})
-    assert view.reply(call.reply(unknown["name"], unknown["arguments"]))["result"]["error"] == "unknown_edit_nodes:[7]"
+    listed = view.reply(call.reply(unknown["name"], unknown["arguments"]))["result"]["rejected_targets"]
+    assert listed == [{"id": 7, "reason": "unknown"}]
 
 
 def test_changed_nodes_are_listed_once(room):
@@ -85,9 +89,9 @@ def test_a_shortened_error_keeps_its_count_when_names_are_hidden(room):
 
 
 PINS = {
-    ("poe1-synthetic-3.30-v0.6-templar-g1", "routes-v11-plan"): "6f2f25cf136dc01d",
-    ("poe1-synthetic-3.30-v0.6-ranger-g1", "routes-v11-plan"): "d55dfbe57176137f",
-    ("poe1-synthetic-3.30-v0.6-shadow-g1", "routes-v11-plan"): "9d2ea4260e02891a",
+    ("poe1-synthetic-3.30-v0.7-templar-g1", "routes-v12-partial"): "1ee4ebcb3544a2b7",
+    ("poe1-synthetic-3.30-v0.7-ranger-g1", "routes-v12-partial"): "eba93df421fd60a4",
+    ("poe1-synthetic-3.30-v0.7-shadow-g1", "routes-v12-partial"): "dd800757e8e8eca8",
 }
 
 

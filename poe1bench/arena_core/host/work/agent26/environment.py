@@ -18,6 +18,9 @@ PIN="a41fec6c20f822a658ae5df1273e8c69d5969bac"
 CASES=("shadow","templar","ranger")
 EVAL_LIMIT=12
 ACTION_LIMIT=120
+SCENARIO_CODES = {"main_skill_or_scenario", "wrong_scenario_or_damage_actor", "scenario", "skill_role"}
+SCENARIO_HELP = ("A gem changed who or what uses the main skill, for example a totem, trap, mine or trigger. "
+                 "The plan no longer matches scoring_mechanics. Replace that gem with edit_build.")
 PROMPT="""Design an endgame build from an empty passive tree for the assigned class, fixed main skill, equipment, jewels and level. Choose the ascendancy, passive tree, mastery effects and all unlocked supports yourself. The goal is the highest single-target main-skill hit DPS you can submit while meeting every defense minimum and the 10-second resource check. Use only the provided tools. You choose what to look up, what to try next, whether to branch, and which measured candidate to submit. You have 12 evaluation tickets and 120 total tool calls including submission. Read and draft calls cost no evaluation tickets. Any evaluate request, including an invalid or duplicate request, costs a ticket while one remains. A pass is required for positive score. Finish with submit_build for a measured candidate. The game schema, not the model's own estimate, determines DPS."""
 def read(path): return json.loads(path.read_bytes())
 def write(path,data): path.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
@@ -104,8 +107,8 @@ class Environment:
                         if tool["function"]["name"]=="plan_build")
             positions=", ".join(map(str,self.editable_sockets))
             fields["supports"].update(maxItems=len(self.editable_sockets),description=(
-                f"A ready build supplies {len(self.editable_sockets)} distinct optional support names in zero-based "
-                f"socket order {positions}. Shorter lists save an incomplete draft. The fixed gems are already present."))
+                f"Up to {len(self.editable_sockets)} different support names for sockets {positions}, in that order. "
+                'An empty string or a shorter list leaves sockets empty. The fixed gems are already present.'))
             next(tool["function"] for tool in self.tool_definitions if tool["function"]["name"]=="submit_build")[
                 "description"]=("Close the episode by selecting one measured candidate. An eligible candidate scores its "
                     "PoB DPS, a definite failure scores zero, and an inconclusive result has no comparison score.")
@@ -199,17 +202,16 @@ class Environment:
         if self.edit_routes:
             self.tool_definitions = [tool for tool in self.tool_definitions
                                      if tool["function"]["name"] not in ("extend_build", "set_supports")]
-            fields["goals"]["description"] = "Replace targets. Ordinary and ascendancy IDs are sorted into their own lanes automatically. Use edit_build to add or remove."
-            fields["asc_goals"]["description"] = "Replace ascendancy targets; ordinary IDs here are routed to the ordinary lane."
+            fields["goals"]["description"] = "Replace targets, ordinary or ascendancy. Use edit_build to add or remove."
+            fields["asc_goals"]["description"] = "Same as goals; the host sorts both lists."
             plan["description"] = ("Save routed targets. base_id preserves omitted fields; goal arrays replace. "
-                "Unbuyable targets appear in rejected_targets and do not block an otherwise ready draft. "
-                "Only bought nodes belong to the allocated tree.")
+                "Targets that cannot be bought are listed in rejected_targets.")
             edit_nodes = {**ints("Paid node IDs, ordinary or ascendancy."), "maxItems":24}
             mastery_edits = {**fields["masteries"], "maxItems":24,
                              "description":"Update effects by site. Remove mastery sites with remove_nodes."}
             self.tool_definitions += [fn(
                 "edit_build", "Edit a saved routed or exact draft whose ascendancy plan_build or plan_exact_tree has set. Add/remove nodes, update masteries, and assign gems by socket. "
-                "Routed targets reconnect; removing a routed connector switches to exact mode. In exact mode unreachable nodes are dropped.",
+                "Routed targets reconnect; removing a routed connector switches to exact mode. Legal parts apply even if another part is rejected. A rejected gem leaves the old one in place.",
                 obj({"base_id":fields["base_id"],"add_nodes":edit_nodes,"remove_nodes":edit_nodes,
                      "masteries":mastery_edits,"gems":{"type":"array","items":gem,"maxItems":len(self.editable_sockets)}},
                     ["base_id"]))]
@@ -325,14 +327,11 @@ class Environment:
         """Only on direct draft/evaluation replies, not the repeated live state."""
         draft = self.drafts[key]
         feedback = {"rejected_targets":draft["rejected_targets"], "gem_issues":draft["gem_issues"]}
-        if draft["gem_issues"]:
-            if draft["plan"]["ascendancy"] is None:
-                next_step = (f"First use plan_build with base_id {key} and an ascendancy from observe_task. "
-                             "Then use its returned draft_id as the base_id in edit_build. ")
-            else:
-                next_step = f"Use edit_build with base_id {key}. "
-            feedback["gem_repair"] = (next_step + "Assign gems entries with the listed physical socket "
-                "numbers and exact support names from search_supports.")
+        empty = [socket for socket,name in zip(self.editable_sockets,draft["action"]["supports"]) if not name]
+        if empty:
+            feedback["empty_sockets"] = empty
+            feedback["gem_repair"] = (f"Empty sockets add no damage. Fill them with edit_build, base_id {key}, "
+                                      "and names from search_supports.")
         return feedback
 
     def candidate_view(self, candidate):
@@ -356,6 +355,7 @@ class Environment:
             "mana":candidate["mana"], "errors":list(dict.fromkeys(candidate["errors"])),
             **({"unresolved":candidate["unresolved"]} if "unresolved" in candidate else {}),
             **({"life":candidate["life"]} if "life" in candidate else {}),
+            **({"error_help":candidate["error_help"]} if "error_help" in candidate else {}),
         }
 
     def live_state(self):
@@ -475,11 +475,11 @@ class Environment:
                 f"PhysicalMaximumHitTaken must be at least {self.floors['PhysicalMaximumHitTaken']}. Meet all defense floors and 10-second resource check. "
                 f"{SAFETY_SECONDS}-second safety stop. No eligible build scores zero; ties keep first. "
                 f"Submission is optional. {REPLY_FORMAT} Use only provided tools. "
-                "observe_task shows the fixed scenario. plan_build sorts ordinary and ascendancy targets automatically; "
-                "unbuyable targets are listed in rejected_targets, not allocated. plan_exact_tree strictly validates a connected tree. "
+                "observe_task shows the fixed scenario. plan_build routes to ordinary and ascendancy targets. plan_exact_tree strictly validates a connected tree. "
                 "Omitted base_id starts at d0. edit_build adds/removes nodes and edits mastery effects and gems together. "
                 "A ticket is spent only when a ready, unmeasured build is measured. "
-                "Empty or invalid support sockets block readiness. Read gem_issues and use edit_build to fill the physical sockets. "
+                "Every legal part of a call is applied. rejected_targets and gem_issues list the rest. "
+                "A draft with an ascendancy is ready: empty sockets and unspent points are measured as they are. "
                 "A draft's attributes list the gems it cannot use yet. "
                 "Only native evaluation measures DPS and defense. get_draft and list_candidates reread saved facts.")
         if self.interface != "classic":
@@ -564,36 +564,50 @@ class Environment:
         mastery_edits = args.get("masteries", [])
         if set(add) & remove:
             raise ValueError("nodes cannot be added and removed in one edit")
-        if set(add) - graph.nodes.keys():
-            raise ValueError(f"unknown_edit_nodes:{sorted(set(add) - graph.nodes.keys())}")
-        if remove - bought:
-            # Routed goals may be rejected/incomplete; permit removing those targets too.
-            targets = set(action["goals"] + action["before_jewels"] + action["asc_goals"])
-            if missing := remove - bought - targets:
-                raise ValueError(f"not_allocated_edit_nodes:{sorted(missing)}")
         if len({m["site"] for m in mastery_edits}) != len(mastery_edits):
             raise ValueError("repeated mastery site in edit")
         if remove & {m["site"] for m in mastery_edits}:
             raise ValueError("mastery site cannot be edited and removed together")
-        if wrong := sorted(i for i in add if graph.nodes[i]["type"] in ("ClassStart", "AscendClassStart") or
-                           graph.nodes[i].get("ascendancy") not in (None, old["plan"]["ascendancy"])):
-            raise ValueError(f"free_start_or_wrong_ascendancy:{wrong}")
+        # Apply every part that is legal. List the others instead of refusing the whole edit.
+        rejected = []
+        def reject(node, reason):
+            rejected.append({"id":node,"reason":reason})
+        branch = old["plan"]["ascendancy"]
+        targets = set(action["goals"] + action["asc_goals"] + action["before_jewels"])
+        for i in sorted(remove - bought - targets):  # A routed target that was never bought can still be dropped.
+            reject(i, "not_allocated")
+            remove.discard(i)
+        legal = []
+        for i in dict.fromkeys(add):
+            if i not in graph.nodes:
+                reject(i, "unknown")
+            elif graph.nodes[i]["type"] in ("ClassStart", "AscendClassStart") or graph.nodes[i].get("ascendancy") not in (None, branch):
+                reject(i, "free_start_or_wrong_ascendancy")
+            else:
+                legal.append(i)
+        add = legal
         masteries = {m["site"]:m["effect"] for m in action["masteries"] if m["site"] not in remove}
-        masteries.update((m["site"],m["effect"]) for m in mastery_edits)
-        for site in masteries:
-            if site not in graph.nodes or graph.nodes[site]["type"] != "Mastery":
-                raise ValueError("invalid mastery site")
-        targets = set(action["goals"] + action["asc_goals"] + action["before_jewels"]) | {m["site"] for m in action["masteries"]}
+        for m in mastery_edits:
+            node = graph.nodes.get(m["site"], {})
+            if node.get("type") != "Mastery":
+                reject(m["site"], "not_a_mastery_node: find one with search_passives node_type Mastery")
+            elif m["effect"] not in {option["id"] for option in node.get("mastery_options", [])}:
+                reject(m["site"], "effect_not_offered_here: read mastery_options with inspect_entry")
+            elif m["effect"] in {effect for site,effect in masteries.items() if site != m["site"]}:
+                reject(m["site"], "duplicate_mastery_effect")
+            else:
+                masteries[m["site"]] = m["effect"]
+        targets |= {m["site"] for m in action["masteries"]}
         connector_drop = bool((remove & bought) - targets)
         patch = {"base_id":parent}
         if "exact_nodes" in action or connector_drop:
-            paid = (bought | set(add) | set(masteries)) - remove
-            reached = self._connected(old["plan"], paid)
-            if (set(add) | {m["site"] for m in mastery_edits}) - reached:
-                raise ValueError("new exact edit nodes must connect to their free start: add the path nodes from list_next_passives too")
             # A removed connector or node may cut off old nodes and mastery sites.
-            patch["exact_nodes"] = sorted(reached)
-            masteries = {i:e for i,e in masteries.items() if i in reached}
+            paid = self._connected(old["plan"], bought - remove)
+            waiting = [i for i in dict.fromkeys([*add, *masteries]) if i not in paid]
+            for i in self._attach(paid, branch, waiting, masteries):
+                reject(*i)
+            patch["exact_nodes"] = sorted(paid)
+            masteries = {i:e for i,e in masteries.items() if i in paid}
         else:
             ordinary = [i for i in add if graph.nodes[i].get("ascendancy") is None]
             asc = [i for i in add if graph.nodes[i].get("ascendancy") is not None]
@@ -602,19 +616,61 @@ class Environment:
                     patch[field] = list(dict.fromkeys([i for i in action[field] if i not in remove] + additional))
         if mastery_edits or masteries != {m["site"]:m["effect"] for m in action["masteries"]}:
             patch["masteries"] = [{"site":i,"effect":e} for i,e in masteries.items()]
+        gem_issues = []  # A gem that cannot go in leaves the old one in place.
         if "gems" in args:
             edits = {gem["socket"]:gem["name"] for gem in args["gems"]}
             if len(edits) != len(args["gems"]):
                 raise ValueError("A physical socket can be assigned only once")
-            supports = (action["supports"] + [""]*len(self.editable_sockets))[:len(self.editable_sockets)]
+            supports = list(action["supports"])
             for socket,name in edits.items():
+                name = canonical_support_name(name, self.public.supports)
+                if name and name not in self.drafter.selectable:
+                    gem_issues.append({"socket":socket,"reason":"unavailable","name":name})
+                    continue
                 supports[self.editable_sockets.index(socket)] = name
+            for socket in reversed(edits):  # Two sockets can swap their gems, but no gem can be in both.
+                slot = self.editable_sockets.index(socket)
+                if supports[slot] and supports.count(supports[slot]) > 1:
+                    gem_issues.append({"socket":socket,"reason":"duplicate","name":supports[slot]})
+                    supports[slot] = action["supports"][slot] if action["supports"][slot] not in supports else ""
             patch["supports"] = supports
         result = self.dispatch("plan_build", patch)
         record = self.draft_edits[result["draft_id"]]
         record["disconnected_nodes"] = sorted(set(record["lost_nodes"])-remove)
         result["disconnected_nodes"] = record["disconnected_nodes"]
+        result["rejected_targets"] = rejected + result["rejected_targets"]
+        result["gem_issues"] = gem_issues + result["gem_issues"]
         return result
+
+    def _attach(self, paid, branch, waiting, masteries):
+        """Buy the waiting nodes that touch the paid tree, in the given order. Return the others with a reason."""
+        graph = self.drafter.graph
+        starts = {graph.start, graph.asc[branch]["start_id"]} if branch in graph.asc else {graph.start}
+        limits = dict(zip((False, True), self.task_points()))
+        reasons = {}
+        progress = True
+        while progress:
+            progress = False
+            for i in list(waiting):
+                node = graph.nodes[i]
+                side = node.get("ascendancy")
+                if not any(j in paid | starts and graph.nodes[j]["type"] != "Mastery" and
+                           graph.nodes[j].get("ascendancy") == side for j in graph.edges[i]):
+                    reasons[i] = "not_connected: add the path nodes from list_next_passives too"
+                elif node["type"] == "Mastery" and i not in masteries:
+                    reasons[i] = "missing_mastery_effect"
+                elif node["type"] == "Mastery" and masteries[i] in {e for j,e in masteries.items() if j in paid}:
+                    reasons[i] = "duplicate_mastery_effect"
+                elif sum((graph.nodes[j].get("ascendancy") is not None) == (side is not None) for j in paid) >= limits[side is not None]:
+                    reasons[i] = "over_budget"
+                else:
+                    paid.add(i)
+                    waiting.remove(i)
+                    progress = True
+        return [(i, reasons[i]) for i in waiting]
+
+    def task_points(self):
+        return self.drafter.task["points"]
 
     def _measured_base_delta(self, key, result):
         """Only compare two recorded measurements; never estimate pre-evaluation DPS."""
@@ -804,6 +860,8 @@ class Environment:
                 result["unresolved"] = measured.get("unresolved", [])
             result["deficits"]={k:round(max(0.,n-result["defense"][k]),6) for k,n in self.floors.items()
                                 if k in result["defense"] and result["defense"][k]<n-1e-7}
+            if self.edit_routes and SCENARIO_CODES.intersection(result["errors"]):
+                result["error_help"]=SCENARIO_HELP
             result.update(candidate_id=cid,draft_id=key,fingerprint=fp,native_call=True,cached=False)
             if result["status"]=="pass":
                 if not result["eligible_dps"] or not math.isfinite(result["eligible_dps"]): raise RuntimeError("invalid eligible score")

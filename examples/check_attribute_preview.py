@@ -43,8 +43,8 @@ def main():
         assets.stage_host(stage, identity, opts.track, None, runtime)
         env = worker.game(stage, root / "room", opts.track, identity["version"], None,
                           identity["interface"], objective=worker.BEST_ELIGIBLE)
-        if env.interface != "routes-v11-plan":
-            raise RuntimeError("Expected routes-v11-plan")
+        if env.interface != "routes-v12-partial":
+            raise RuntimeError("Expected routes-v12-partial")
         drafter = env.drafter
         while rows < opts.count and rows + invalid < 10 * opts.count:
             asc, goals, asc_goals, masteries, before = drafter.graph.random_plan(rng)

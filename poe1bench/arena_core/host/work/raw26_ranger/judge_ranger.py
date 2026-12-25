@@ -149,7 +149,8 @@ def validate_native(r, *, strict=False):
         if (not strict or (finite(value) and finite(requirement))) and value < requirement:
             fails.append("requires_"+attr)
     gems=r["socket_gems"]
-    if len(gems)!=6 or len(r["supports"])!=5 or not all(g["applied"] for g in r["supports"]):
+    filled = [g for g in gems if g["name"]]  # An empty socket is legal and adds nothing.
+    if len(gems)!=6 or len(r["supports"])!=len(filled)-1 or not all(g["applied"] for g in r["supports"]):
         fails.append("main_links_not_applied")
     if sum(g["is_main"] and g["id"]==skill and g["enabled"]
            and (not development or (g.get("game_id") == "Metadata/Items/Gems/SkillGem" + skill

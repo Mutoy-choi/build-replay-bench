@@ -150,23 +150,28 @@ def audit(case, task, graph, plan, expected_names, result):
                         != {k:_clean(v) for k,v in task["gear"].items()}):
         errors.append("fixed_equipment")
     links = read("supports")
-    if (links is None or [s["name"] for s in links] != list(expected_names)
+    filled = [name for name in expected_names if name]  # An empty socket holds no gem.
+    if (links is None or [s["name"] for s in links] != filled
             or not all(s["applied"] for s in links)):
         errors.append("physical_supports_differ_or_inactive")
-    if len(set(expected_names)) != len(expected_names):
+    if len(set(filled)) != len(filled):
         errors.append("duplicate_physical_support")
     sockets = read("sockets","socket_gems")
     slots = task["slots"]
     main = task["skill"][0]
     expected_physical = iter(expected_names)
     physical = [main if slot["fixed"] == main else next(expected_physical, None) for slot in slots]
-    if (sockets is None or len(sockets) != len(slots) or len(expected_names) != len(slots)-1
+    # The readbacks differ in whether they list an empty socket, so compare the filled ones in order.
+    occupied = [(slot, name) for slot, name in zip(slots, physical) if name]
+    if sockets is not None:
+        sockets = [g for g in sockets if g["name"]]
+    if (sockets is None or len(sockets) != len(occupied) or len(expected_names) != len(slots)-1
             or any(g["name"] != name or slot["fixed"] not in (None,g["name"])
                    or g["level"] != (slot["level"] if slot["fixed"] else
                                      min(slot["level"],task.get("support_caps",{}).get(name,slot["level"])))
                    or g["quality"] != slot["quality"]
                    or g.get("enabled") is False
-                   for g,slot,name in zip(sockets or [], slots, physical))):
+                   for g,(slot,name) in zip(sockets or [], occupied))):
         errors.append("physical_socket_contents_or_gem_levels")
     groups = re.search(r"^Sockets: ([^\r\n]+)$", _clean(task["gear"]["Body Armour"]), re.M)
     if not groups or max(len(g.split("-")) for g in groups[1].split()) < len(slots):
@@ -176,8 +181,8 @@ def audit(case, task, graph, plan, expected_names, result):
         if groups is None or colors not in [g.split("-") for g in groups[1].split()]:
             errors.append("fixed_socket_colors")
         if "matching_socket_quality_bonus" not in task and (
-                sockets is None or len(sockets) != len(colors) or any(
-                    color != "W" and {"R": 1, "G": 2, "B": 3}.get(color) != gem.get("color")
-                    for color, gem in zip(colors, sockets))):
+                sockets is None or len(sockets) != len(occupied) or any(
+                    slot["color"] != "W" and {"R": 1, "G": 2, "B": 3}.get(slot["color"]) != gem.get("color")
+                    for (slot, _), gem in zip(occupied, sockets))):
             errors.append("physical_gem_socket_color")
     return errors

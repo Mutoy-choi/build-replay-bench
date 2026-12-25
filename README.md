@@ -14,7 +14,7 @@ The initial task set uses Path of Exile 1 skill/build conventions through a sepa
 | Ranger | Ice Shot |
 | Shadow | Spark of the Nova with High-Impact Mine |
 
-The current synthetic task version is `poe1-synthetic-3.30-v0.6`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v11-plan`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
+The current synthetic task version is `poe1-synthetic-3.30-v0.7`. All three tracks require a PoB-measured physical maximum hit taken of at least 1,500 damage (`PhysicalMaximumHitTaken`); this is not a minimum life rule. The JSONL tool interface is `routes-v12-partial`. Compare results only within the same task version, and replay older rooms with the source that recorded them.
 
 Each task has 120 actions and 12 evaluation tickets. A ticket pays for an engine run. An evaluation request that measures nothing (an unready draft, an already measured build or a wrong ID) costs only an action. The 10800-second wall clock is a safety stop, not a speed ranking. The score remains the highest eligible measured DPS. A run that hits the safety stop has `safety_stop: true` and must be reported separately from completed runs. The fixtures are generated locally using each operator's separately installed, pinned engine. Generated catalogues and XML stay local; do not publish them with benchmark results. The package does not include PoB, game client files, player builds, captured model responses, model credentials, or a hosted-provider adapter. You can run the included deterministic agent without a GPU or a model API.
 
@@ -126,6 +126,31 @@ build-replay-bench suite --pob ./pob-play --replay-pob ./pob-replay --runtime ./
 ```
 
 On Windows, omit `--runtime` and use the full Windows paths to Python and the example script. This example deliberately does not submit a build. It checks only the protocol and replay of the observe action.
+
+### Every partial build is measured (task v0.7, `routes-v12-partial`)
+
+The replay of the zero-score runs under v0.6 made none of 206 drafts measurable. Every draft had an empty gem socket,
+and one wrong mastery refused a whole edit. Two rules changed.
+
+- A draft with an ascendancy is ready. An empty socket counts as no gem, and unspent points stay unspent. Three judge
+  checks that needed a gem in every socket now check the gems that are there. The empty slot stays in the build file,
+  because the engine ties a gem's colour bonus to its position. A test compares it with a disabled gem in that slot.
+- `edit_build` and `plan_build` apply every legal part and list the rest in `rejected_targets` and `gem_issues`, with
+  the reason. A wrong gem in an edit leaves the old gem in place. An exact edit buys what connects and what the
+  budget allows. `plan_exact_tree` still needs a legal tree.
+
+Damage now rises step by step. This takes the last build of each bundled run apart and measures the parts:
+
+| Build | Templar | Ranger | Shadow |
+| --- | ---: | ---: | ---: |
+| Ascendancy only (all below the defense floor) | 5.92 | 2.51 | 12.02 |
+| Tree, no gems | 15.62 | 30.08 | 58.27 |
+| Tree and first gem | 80.97 | 38.86 | 172.47 |
+| Tree and every gem | 101.64 | 102.97 | 190.97 |
+
+A gem that hands the main skill to a totem, trap, mine or trigger still disqualifies a build. The result now says so
+in `error_help`. `examples/random_agent.py` plays random legal builds. Use it as the floor when you compare models.
+The bundled scores did not change.
 
 ### Legal partial plans (task v0.6, `routes-v11-plan`)
 
