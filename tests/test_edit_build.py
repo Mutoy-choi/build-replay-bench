@@ -195,6 +195,25 @@ def test_an_empty_socket_counts_exactly_like_no_gem(room, track, tmp_path):
     assert (control["raw_dps"], control["defense"]) == (measured["raw_dps"], measured["defense"])
 
 
+def test_a_blocked_draft_and_a_kept_node_are_explained(room):
+    """A model repeated one edit 95 times on a draft without an ascendancy."""
+    call = room("ranger")
+    env = call.reply.__self__
+    entry = call("list_next_passives", draft_id=call("plan_build", ascendancy="Deadeye")["draft_id"],
+                 ascendancy="ordinary", max_points=3)["entries"][-1]
+    path = [node["id"] for node in entry["path"]]
+    blank = call("edit_build", base_id="d0", add_nodes=[path[-1]])
+    assert not blank["ready"] and f"plan_build with base_id {blank['draft_id']}" in blank["error_help"]
+    chosen = call("plan_build", base_id=blank["draft_id"], ascendancy="Deadeye")
+    assert chosen["ready"] and "error_help" not in chosen and path[-1] in env.drafts[chosen["draft_id"]]["plan"]["nodes"]
+    both = call("plan_build", base_id=chosen["draft_id"], goals=[path[0], path[-1]])
+    kept = call("edit_build", base_id=both["draft_id"], remove_nodes=[path[0]])
+    assert [(row["id"], row["reason"].split(":")[0]) for row in kept["rejected_targets"]] == [(path[0], "still_on_a_path")]
+    env.drafter.task["points"] = [1, 0]
+    full = call("plan_exact_tree", ascendancy="Deadeye", exact_nodes=path)
+    assert not full["ready"] and f"{len(path) - 1} ordinary" in full["error_help"]
+
+
 def test_a_gem_that_disqualifies_a_build_is_explained(room):
     call = room("ranger")
     plan = lambda *gems: call("plan_build", ascendancy="Deadeye", supports=list(gems))["draft_id"]
@@ -232,10 +251,12 @@ def test_a_rejected_request_does_not_return_in_a_later_edit(room, track):
     bought = clean["plan"]["nodes"]
     plain = [j for i in bought for j in graph.edges[i]
              if j not in bought and graph.nodes[j]["type"] == "Normal" and ordinary(j)]
-    wrong = [{"site": site, "effect": 1} for site in (999999, *dict.fromkeys(plain), mastery)]
+    connector = clean["routing"]["connector_nodes"][0]
+    wrong = [{"site": site, "effect": 1} for site in (999999, mastery, connector, *dict.fromkeys(plain))]
     base = call("plan_build", ascendancy=ascendancy, goals=[notable, 999998], masteries=wrong[:24])
     assert base["ready"] and {row["id"] for row in base["rejected_targets"]} == {999998, *(m["site"] for m in wrong[:24])}
-    assert env.drafts[base["draft_id"]]["action"] == clean["action"]
+    saved = env.drafts[base["draft_id"]]
+    assert (saved["action"], saved["routing"]) == (clean["action"], clean["routing"])
     gem = [{"socket": env.editable_sockets[0], "name": min(env.drafter.selectable)}]
     for connector in clean["routing"]["connector_nodes"]:
         cut = call("edit_build", base_id=base["draft_id"], remove_nodes=[connector], gems=gem)

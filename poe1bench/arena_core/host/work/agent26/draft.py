@@ -258,8 +258,8 @@ class Draft:
         gem_issues.extend({"socket":"extra","reason":"no_such_socket","name":name}
                           for name in requested[len(self.slots):] if isinstance(name,str))
         action["supports"] = names
-        ordinary_targets = set(action["before_jewels"] + action["goals"] + action["asc_goals"]) | masteries.keys()
-        connector_nodes = [] if "exact_nodes" in action else sorted(set(plan["nodes"]) - ordinary_targets)
+        targets = {*action["before_jewels"], *action["goals"], *action["asc_goals"], *map(int, plan["masteries"])}
+        connector_nodes = [] if "exact_nodes" in action else sorted(set(plan["nodes"]) - targets)
         return {"action":action,"plan":plan,"errors":errors,"ready":not errors,
                 "rejected_targets":rejected_targets,"gem_issues":gem_issues,
                 "fingerprint":state_hash(self.case,plan,names) if not errors else None,

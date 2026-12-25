@@ -334,6 +334,13 @@ class Environment:
             feedback["empty_sockets"] = empty
             feedback["gem_repair"] = (f"Empty sockets add no damage. Fill them with edit_build, base_id {key}, "
                                       "and names from search_supports.")
+        if draft["plan"]["ascendancy"] is None:
+            feedback["error_help"] = (f"This draft has no valid ascendancy, so it cannot be measured. Call plan_build with "
+                                      f"base_id {key} and an ascendancy from the error. edit_build cannot set it.")
+        elif any(error.startswith("point_budget_exceeded") for error in draft["errors"]):
+            over = [max(0, used - cap) for cap,used in zip(self.drafter.task["points"], draft["plan"]["points_used"])]
+            feedback["error_help"] = (f"The tree costs {over[0]} ordinary and {over[1]} ascendancy points too many. "
+                                      f"Remove that many nodes with edit_build, base_id {key}.")
         return feedback
 
     def candidate_view(self, candidate):
@@ -652,6 +659,8 @@ class Environment:
                     supports[slot] = action["supports"][slot] if action["supports"][slot] not in supports else ""
             patch["supports"] = supports
         result = self.dispatch("plan_build", patch)
+        for i in sorted(remove.intersection(bought, self.drafts[result["draft_id"]]["plan"]["nodes"])):
+            reject(i, "still_on_a_path: another target needs this node")
         record = self.draft_edits[result["draft_id"]]
         record["disconnected_nodes"] = sorted(set(record["lost_nodes"])-remove)
         result["disconnected_nodes"] = record["disconnected_nodes"]
